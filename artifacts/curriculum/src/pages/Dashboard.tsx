@@ -194,7 +194,7 @@ export default function Dashboard() {
       const data = await res.json();
       if (!res.ok) {
         const msg: string = data.error ?? "Failed to send data to Class Schedule System.";
-        if (msg.includes("no curriculum receive endpoint")) {
+        if (/no curriculum receive endpoint/i.test(msg)) {
           addToast("error", "Partner hasn't set up their receive endpoint yet — see the Setup Guide below.");
           setShowSetupGuide(true);
         } else {
@@ -393,13 +393,27 @@ export default function Dashboard() {
 
           {/* Setup Guide — collapsible */}
           <div className="mt-4 border-t border-gray-100 pt-4">
-            <button
-              onClick={() => setShowSetupGuide((v) => !v)}
-              className="flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-gray-900 transition-colors w-full text-left"
-            >
-              {showSetupGuide ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-              Setup Guide — what the Class Schedule System team needs to implement
-            </button>
+            <div className="flex items-center justify-between">
+              <button
+                onClick={() => setShowSetupGuide((v) => !v)}
+                className="flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-gray-900 transition-colors text-left"
+              >
+                {showSetupGuide ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                Setup Guide — what the Class Schedule System team needs to implement
+              </button>
+              {showSetupGuide && (
+                <button
+                  onClick={() => copyToClipboard(
+                    `=== SECTION A: Add this endpoint to the Class Schedule System ===\n\nPOST /api/integrations/curriculum\n\nReceives curriculum data from the Curriculum System. Expected JSON body:\n{\n  "programs": [{ "id": 1, "code": "BSCS", "name": "BS Computer Science", "years": 4 }],\n  "subjects": [{ "id": 1, "code": "CS101", "name": "Programming 1", "lectureHours": 3, "labHours": 0 }],\n  "curriculumEntries": [{ "id": 1, "programId": 1, "subjectId": 1, "yearLevel": 1, "semester": 1 }]\n}\nReturn any HTTP 200 or 201 JSON on success, e.g. { "received": true }.\n\n=== SECTION B: Push schedule data TO the Curriculum System ===\n\nPOST ${window.location.origin}/api/integrations/class-schedule\n\nRequired body:\n{\n  "schedules": [\n    {\n      "dayOfWeek":    "Monday",\n      "startTime":    "08:00",\n      "endTime":      "09:30",\n      "section":      "BSCS-1A",\n      "room":         "Room 101",\n      "teacherName":  "Juan Dela Cruz",\n      "academicYear": "2025-2026",\n      "semester":     1,\n      "subjectId":    null,\n      "programId":    null\n    }\n  ]\n}\nReturns 201 { "received": N, "message": "..." } on success.`,
+                    setCopiedA,
+                  )}
+                  className="flex items-center gap-1 text-[10px] font-medium text-blue-600 hover:text-blue-800 transition-colors"
+                >
+                  {copiedA ? <Check size={10} className="text-green-500" /> : <Copy size={10} />}
+                  {copiedA ? "Copied!" : "Copy all instructions"}
+                </button>
+              )}
+            </div>
             {showSetupGuide && (
               <div className="mt-3 space-y-4">
                 {/* Section A */}
