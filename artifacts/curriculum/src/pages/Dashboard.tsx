@@ -19,6 +19,10 @@ import {
   CheckCircle,
   XCircle,
   AlertCircle,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Check,
 } from "lucide-react";
 import {
   useGetDashboardSummary,
@@ -94,6 +98,36 @@ interface Toast {
 
 let toastCounter = 0;
 
+function SetupGuideSection({
+  label,
+  code,
+  copied,
+  onCopy,
+}: {
+  label: string;
+  code: string;
+  copied: boolean;
+  onCopy: () => void;
+}) {
+  return (
+    <div className="rounded-lg border border-gray-100 bg-gray-50 overflow-hidden">
+      <div className="flex items-center justify-between px-3 py-2 bg-gray-100 border-b border-gray-200">
+        <p className="text-[11px] font-semibold text-gray-700">{label}</p>
+        <button
+          onClick={onCopy}
+          className="flex items-center gap-1 text-[10px] font-medium text-gray-500 hover:text-gray-800 transition-colors px-2 py-0.5 rounded bg-white border border-gray-200 hover:border-gray-300"
+        >
+          {copied ? <Check size={10} className="text-green-500" /> : <Copy size={10} />}
+          {copied ? "Copied!" : "Copy"}
+        </button>
+      </div>
+      <pre className="px-3 py-3 text-[10.5px] text-gray-700 font-mono whitespace-pre overflow-x-auto leading-relaxed">
+        {code}
+      </pre>
+    </div>
+  );
+}
+
 export default function Dashboard() {
   const queryClient = useQueryClient();
   const { data: summary } = useGetDashboardSummary();
@@ -104,6 +138,9 @@ export default function Dashboard() {
   const [sending, setSending] = useState(false);
   const [pulling, setPulling] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [showSetupGuide, setShowSetupGuide] = useState(false);
+  const [copiedA, setCopiedA] = useState(false);
+  const [copiedB, setCopiedB] = useState(false);
 
   useEffect(() => {
     let saved = localStorage.getItem(PARTNER_URL_KEY) ?? "";
@@ -122,6 +159,29 @@ export default function Dashboard() {
 
   const apiBase = `${window.location.origin}/api`;
 
+  const copyToClipboard = useCallback((text: string, setter: (v: boolean) => void) => {
+    const doSet = () => { setter(true); setTimeout(() => setter(false), 2000); };
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(text).then(doSet).catch(() => {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        doSet();
+      });
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+      doSet();
+    }
+  }, []);
+
   const handleSend = async () => {
     if (!partnerUrl || sending) return;
     setSending(true);
@@ -133,13 +193,20 @@ export default function Dashboard() {
       });
       const data = await res.json();
       if (!res.ok) {
-        addToast("error", data.error ?? "Failed to send data to Class Schedule System.");
+        const msg: string = data.error ?? "Failed to send data to Class Schedule System.";
+        if (msg.includes("no curriculum receive endpoint")) {
+          addToast("error", "Partner hasn't set up their receive endpoint yet — see the Setup Guide below.");
+          setShowSetupGuide(true);
+        } else {
+          addToast("error", msg);
+        }
       } else {
         const { sent } = data as { sent: { programs: number; subjects: number; curriculumEntries: number } };
         addToast(
           "success",
           `Sent ${sent.programs} programs, ${sent.subjects} subjects, and ${sent.curriculumEntries} curriculum entries.`,
         );
+        setShowSetupGuide(false);
       }
     } catch {
       addToast("error", "Network error — could not reach the API.");
@@ -322,6 +389,72 @@ export default function Dashboard() {
                 {pulling ? "Pulling…" : "← Pull Schedules"}
               </button>
             </div>
+          </div>
+
+          {/* Setup Guide — collapsible */}
+          <div className="mt-4 border-t border-gray-100 pt-4">
+            <button
+              onClick={() => setShowSetupGuide((v) => !v)}
+              className="flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-gray-900 transition-colors w-full text-left"
+            >
+              {showSetupGuide ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+              Setup Guide — what the Class Schedule System team needs to implement
+            </button>
+            {showSetupGuide && (
+              <div className="mt-3 space-y-4">
+                {/* Section A */}
+                <SetupGuideSection
+                  label="A. Add this endpoint to the Class Schedule System (so we can push data TO them)"
+                  code={`POST /api/integrations/curriculum\n\n` +
+`Receives curriculum data from this system. Expected JSON body:\n` +
+`{\n` +
+`  "programs": [\n` +
+`    { "id": 1, "code": "BSCS", "name": "BS Computer Science", "years": 4 }\n` +
+`  ],\n` +
+`  "subjects": [\n` +
+`    { "id": 1, "code": "CS101", "name": "Programming 1", "lectureHours": 3, "labHours": 0 }\n` +
+`  ],\n` +
+`  "curriculumEntries": [\n` +
+`    { "id": 1, "programId": 1, "subjectId": 1, "yearLevel": 1, "semester": 1 }\n` +
+`  ]\n` +
+`}\n\n` +
+`Return any HTTP 200 or 201 JSON on success, e.g. { "received": true }.`}
+                  copied={copiedA}
+                  onCopy={() => copyToClipboard(
+                    `POST /api/integrations/curriculum\n\nReceives curriculum data from the Curriculum System. Expected JSON body:\n{\n  "programs": [{ "id": 1, "code": "BSCS", "name": "BS Computer Science", "years": 4 }],\n  "subjects": [{ "id": 1, "code": "CS101", "name": "Programming 1", "lectureHours": 3, "labHours": 0 }],\n  "curriculumEntries": [{ "id": 1, "programId": 1, "subjectId": 1, "yearLevel": 1, "semester": 1 }]\n}\nReturn any HTTP 200 or 201 JSON on success, e.g. { "received": true }.`,
+                    setCopiedA,
+                  )}
+                />
+                {/* Section B */}
+                <SetupGuideSection
+                  label="B. Fix the Push button — call this endpoint on the Curriculum System"
+                  code={`POST ${window.location.origin}/api/integrations/class-schedule\n\n` +
+`Required body:\n` +
+`{\n` +
+`  "schedules": [\n` +
+`    {\n` +
+`      "dayOfWeek":    "Monday",        ← required\n` +
+`      "startTime":    "08:00",         ← required (HH:MM)\n` +
+`      "endTime":      "09:30",         ← required (HH:MM)\n` +
+`      "section":      "BSCS-1A",      ← optional\n` +
+`      "room":         "Room 101",      ← optional\n` +
+`      "teacherName":  "Juan Dela Cruz",← optional\n` +
+`      "academicYear": "2025-2026",     ← optional\n` +
+`      "semester":     1,              ← optional (integer)\n` +
+`      "subjectId":    null,           ← optional (null if unknown)\n` +
+`      "programId":    null            ← optional (null if unknown)\n` +
+`    }\n` +
+`  ]\n` +
+`}\n\n` +
+`Returns 201 { "received": N, "message": "..." } on success.`}
+                  copied={copiedB}
+                  onCopy={() => copyToClipboard(
+                    `POST ${window.location.origin}/api/integrations/class-schedule\n\nRequired body:\n{\n  "schedules": [\n    {\n      "dayOfWeek":    "Monday",\n      "startTime":    "08:00",\n      "endTime":      "09:30",\n      "section":      "BSCS-1A",\n      "room":         "Room 101",\n      "teacherName":  "Juan Dela Cruz",\n      "academicYear": "2025-2026",\n      "semester":     1,\n      "subjectId":    null,\n      "programId":    null\n    }\n  ]\n}\nReturns 201 { "received": N, "message": "..." } on success.`,
+                    setCopiedB,
+                  )}
+                />
+              </div>
+            )}
           </div>
         </div>
       </div>
