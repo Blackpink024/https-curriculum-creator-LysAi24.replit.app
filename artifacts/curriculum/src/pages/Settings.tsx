@@ -174,7 +174,8 @@ export default function Settings() {
         <div className="border border-gray-100 rounded-lg p-4">
           <p className="text-sm font-medium text-gray-800 mb-1">Class Schedule System URL</p>
           <p className="text-xs text-gray-500 mb-3">
-            Enter the base URL of the Class Schedule System. Used by the "Send Data" and "Pull Schedules" buttons on the Dashboard.
+            Enter the base URL of the Class Schedule System. Used by the "Send Curriculum Data" and "Pull Schedules" buttons on the Dashboard.
+            Must use <code className="font-mono">https://</code> — local or private network addresses are not supported.
           </p>
           <div className="flex items-center gap-2">
             <input

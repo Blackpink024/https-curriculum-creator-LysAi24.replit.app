@@ -159,7 +159,8 @@ export default function Dashboard() {
       } else {
         const { imported } = data as { imported: number };
         addToast("success", `Pulled ${imported} schedule(s) from partner system.`);
-        await queryClient.invalidateQueries();
+        await queryClient.invalidateQueries({ queryKey: ["class-schedules"] });
+        await queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
       }
     } catch {
       addToast("error", "Network error — could not reach the API.");
@@ -297,7 +298,7 @@ export default function Dashboard() {
                 ) : (
                   <Send size={12} />
                 )}
-                {sending ? "Sending…" : "Send Data →"}
+                {sending ? "Sending…" : "Send Curriculum Data →"}
               </button>
               <button
                 onClick={handlePull}
