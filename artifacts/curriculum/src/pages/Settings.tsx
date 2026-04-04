@@ -1,5 +1,7 @@
-import { useState } from "react";
-import { Settings as SettingsIcon, Info, Copy, Check, Plug } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Settings as SettingsIcon, Info, Copy, Check, Plug, Save, Link2 } from "lucide-react";
+
+const PARTNER_URL_KEY = "cms_partner_class_schedule_url";
 
 const API_ENDPOINTS = [
   { method: "GET", path: "/api/programs", desc: "List all academic programs" },
@@ -21,7 +23,17 @@ const API_ENDPOINTS = [
   {
     method: "POST",
     path: "/api/integrations/class-schedule",
-    desc: "Send schedule data to CMS (Class Schedule system uses this)",
+    desc: "Receive schedule data from Class Schedule system",
+  },
+  {
+    method: "POST",
+    path: "/api/integrations/push-curriculum",
+    desc: "Push our programs/subjects/curriculum to the partner system",
+  },
+  {
+    method: "POST",
+    path: "/api/integrations/pull-schedules",
+    desc: "Pull schedule data from the partner system into our dashboard",
   },
   {
     method: "DELETE",
@@ -43,14 +55,20 @@ function getApiBaseUrl(): string {
 export default function Settings() {
   const [copiedBase, setCopiedBase] = useState(false);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
+  const [partnerUrl, setPartnerUrl] = useState("");
+  const [partnerUrlInput, setPartnerUrlInput] = useState("");
+  const [savedPartner, setSavedPartner] = useState(false);
+
+  useEffect(() => {
+    const saved = localStorage.getItem(PARTNER_URL_KEY) ?? "";
+    setPartnerUrl(saved);
+    setPartnerUrlInput(saved);
+  }, []);
 
   const apiBase = getApiBaseUrl();
   const webhookUrl = `${apiBase}/integrations/class-schedule`;
 
-  const copyText = (
-    text: string,
-    setter: (v: boolean) => void,
-  ) => {
+  const copyText = (text: string, setter: (v: boolean) => void) => {
     const doSet = () => {
       setter(true);
       setTimeout(() => setter(false), 2000);
@@ -76,6 +94,14 @@ export default function Settings() {
     } finally {
       document.body.removeChild(ta);
     }
+  };
+
+  const savePartnerUrl = () => {
+    const trimmed = partnerUrlInput.trim().replace(/\/$/, "");
+    localStorage.setItem(PARTNER_URL_KEY, trimmed);
+    setPartnerUrl(trimmed);
+    setSavedPartner(true);
+    setTimeout(() => setSavedPartner(false), 2500);
   };
 
   return (
@@ -105,9 +131,7 @@ export default function Settings() {
         <div className="space-y-4">
           <div className="flex items-center justify-between py-3 border-b border-gray-100">
             <div>
-              <p className="text-sm font-medium text-gray-800">
-                Academic Year
-              </p>
+              <p className="text-sm font-medium text-gray-800">Academic Year</p>
               <p className="text-xs text-gray-500">Current academic year setting</p>
             </div>
             <span className="text-sm text-gray-700 font-semibold">2025-2026</span>
@@ -128,6 +152,65 @@ export default function Settings() {
             </div>
             <span className="text-sm text-gray-700">SMS Account</span>
           </div>
+        </div>
+      </div>
+
+      {/* Connected System URL config */}
+      <div className="bg-white border border-gray-200 rounded-lg p-6 mb-4">
+        <div className="flex items-center gap-3 mb-4">
+          <div className="w-10 h-10 rounded-lg bg-blue-50 flex items-center justify-center">
+            <Link2 size={20} className="text-blue-600" />
+          </div>
+          <div>
+            <h2 className="text-base font-semibold text-gray-900">
+              Connected Systems
+            </h2>
+            <p className="text-sm text-gray-500">
+              Configure the URL of partner SMS modules for two-way data sync
+            </p>
+          </div>
+        </div>
+
+        <div className="border border-gray-100 rounded-lg p-4">
+          <p className="text-sm font-medium text-gray-800 mb-1">Class Schedule System URL</p>
+          <p className="text-xs text-gray-500 mb-3">
+            Enter the base URL of the Class Schedule System. Used by the "Send Data" and "Pull Schedules" buttons on the Dashboard.
+          </p>
+          <div className="flex items-center gap-2">
+            <input
+              type="url"
+              value={partnerUrlInput}
+              onChange={(e) => setPartnerUrlInput(e.target.value)}
+              placeholder="https://class-scheduler.replit.app"
+              className="flex-1 text-sm border border-gray-200 rounded-lg px-3 py-2 font-mono text-gray-800 placeholder-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            />
+            <button
+              onClick={savePartnerUrl}
+              className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-xs font-medium rounded-lg hover:bg-blue-700 transition-colors flex-shrink-0"
+            >
+              {savedPartner ? (
+                <>
+                  <Check size={13} />
+                  Saved
+                </>
+              ) : (
+                <>
+                  <Save size={13} />
+                  Save
+                </>
+              )}
+            </button>
+          </div>
+          {partnerUrl ? (
+            <p className="text-[11px] text-green-600 mt-2 flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-green-500 inline-block" />
+              Active: <span className="font-mono ml-1">{partnerUrl}</span>
+            </p>
+          ) : (
+            <p className="text-[11px] text-amber-600 mt-2">
+              No URL configured — Send and Pull buttons on the Dashboard will be disabled until you save a URL here.
+            </p>
+          )}
         </div>
       </div>
 
@@ -179,7 +262,7 @@ export default function Settings() {
         {/* Incoming webhook */}
         <div className="mb-5 bg-green-50 border border-green-200 rounded-lg p-3">
           <p className="text-xs font-semibold text-green-800 mb-1">
-            Incoming Webhook — Send your schedule data here
+            Incoming Webhook — Class Schedule system sends data here
           </p>
           <p className="text-[11px] text-green-700 mb-2">
             POST an array of schedule entries to this URL to send class timetable data to the CMS.
@@ -211,7 +294,7 @@ export default function Settings() {
           <p className="text-[11px] text-green-600 mt-2">
             Body format:{" "}
             <code className="bg-white px-1 rounded">
-              {"{ \"schedules\": [{ \"dayOfWeek\": \"Monday\", \"startTime\": \"07:00\", \"endTime\": \"08:30\", \"section\": \"BSIT-1A\", ... }] }"}
+              {'{ "schedules": [{ "dayOfWeek": "Monday", "startTime": "07:00", "endTime": "08:30", "section": "BSIT-1A", ... }] }'}
             </code>
           </p>
         </div>

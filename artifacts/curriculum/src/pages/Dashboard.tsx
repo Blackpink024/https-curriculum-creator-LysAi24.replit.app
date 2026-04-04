@@ -1,3 +1,4 @@
+import { useState, useEffect, useCallback } from "react";
 import { Link } from "wouter";
 import {
   BookOpen,
@@ -12,11 +13,20 @@ import {
   Link2,
   CalendarDays,
   Inbox,
+  Send,
+  Download,
+  Loader2,
+  CheckCircle,
+  XCircle,
+  AlertCircle,
 } from "lucide-react";
 import {
   useGetDashboardSummary,
   useListClassSchedules,
 } from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
+
+const PARTNER_URL_KEY = "cms_partner_class_schedule_url";
 
 const modules = [
   {
@@ -57,15 +67,6 @@ const modules = [
   },
 ];
 
-const connectedSystems = [
-  {
-    name: "Class Schedule System",
-    desc: "Manages class timetables, room assignments, and schedule conflicts across programs.",
-    url: "https://class-scheduler--mtex2771.replit.app",
-    placeholder: false,
-  },
-];
-
 const DAY_ORDER = [
   "Monday",
   "Tuesday",
@@ -83,15 +84,120 @@ function sortByDay(a: { dayOfWeek: string }, b: { dayOfWeek: string }) {
   );
 }
 
+type ToastType = "success" | "error" | "info";
+
+interface Toast {
+  id: number;
+  type: ToastType;
+  message: string;
+}
+
+let toastCounter = 0;
+
 export default function Dashboard() {
+  const queryClient = useQueryClient();
   const { data: summary } = useGetDashboardSummary();
   const { data: schedules, isLoading: schedulesLoading } =
     useListClassSchedules({});
 
+  const [partnerUrl, setPartnerUrl] = useState("");
+  const [sending, setSending] = useState(false);
+  const [pulling, setPulling] = useState(false);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+
+  useEffect(() => {
+    const saved = localStorage.getItem(PARTNER_URL_KEY) ?? "";
+    setPartnerUrl(saved);
+  }, []);
+
+  const addToast = useCallback((type: ToastType, message: string) => {
+    const id = ++toastCounter;
+    setToasts((prev) => [...prev, { id, type, message }]);
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 5000);
+  }, []);
+
+  const apiBase = `${window.location.origin}/api`;
+
+  const handleSend = async () => {
+    if (!partnerUrl || sending) return;
+    setSending(true);
+    try {
+      const res = await fetch(`${apiBase}/integrations/push-curriculum`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ partnerUrl }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        addToast("error", data.error ?? "Failed to send data to Class Schedule System.");
+      } else {
+        const { sent } = data as { sent: { programs: number; subjects: number; curriculumEntries: number } };
+        addToast(
+          "success",
+          `Sent ${sent.programs} programs, ${sent.subjects} subjects, and ${sent.curriculumEntries} curriculum entries.`,
+        );
+      }
+    } catch {
+      addToast("error", "Network error — could not reach the API.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handlePull = async () => {
+    if (!partnerUrl || pulling) return;
+    setPulling(true);
+    try {
+      const res = await fetch(`${apiBase}/integrations/pull-schedules`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ partnerUrl }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        addToast("error", data.error ?? "Failed to pull schedules from Class Schedule System.");
+      } else {
+        const { imported } = data as { imported: number };
+        addToast("success", `Pulled ${imported} schedule(s) from partner system.`);
+        await queryClient.invalidateQueries();
+      }
+    } catch {
+      addToast("error", "Network error — could not reach the API.");
+    } finally {
+      setPulling(false);
+    }
+  };
+
   const sortedSchedules = schedules ? [...schedules].sort(sortByDay) : [];
+  const hasPartnerUrl = Boolean(partnerUrl);
 
   return (
     <div className="max-w-5xl mx-auto">
+      {/* Toast container */}
+      <div className="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none">
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            className={`flex items-start gap-2.5 px-4 py-3 rounded-lg shadow-lg text-sm pointer-events-auto max-w-sm border ${
+              t.type === "success"
+                ? "bg-white border-green-200 text-green-800"
+                : t.type === "error"
+                ? "bg-white border-red-200 text-red-800"
+                : "bg-white border-blue-200 text-blue-800"
+            }`}
+          >
+            {t.type === "success" ? (
+              <CheckCircle size={16} className="text-green-500 flex-shrink-0 mt-0.5" />
+            ) : t.type === "error" ? (
+              <XCircle size={16} className="text-red-500 flex-shrink-0 mt-0.5" />
+            ) : (
+              <AlertCircle size={16} className="text-blue-500 flex-shrink-0 mt-0.5" />
+            )}
+            <span>{t.message}</span>
+          </div>
+        ))}
+      </div>
+
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-gray-900">
           School Management System
@@ -135,50 +241,83 @@ export default function Dashboard() {
           <Link2 size={15} className="text-gray-500" />
           <p className="text-sm font-semibold text-gray-800">Connected Systems</p>
         </div>
-        <div className="grid grid-cols-2 gap-4">
-          {connectedSystems.map((sys) => (
-            <div
-              key={sys.name}
-              className="bg-white border border-gray-200 rounded-lg p-5 flex items-start justify-between gap-4"
-            >
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 mb-1">
-                  <ExternalLink size={14} className="text-blue-500 flex-shrink-0" />
-                  <h3 className="text-sm font-semibold text-gray-900">{sys.name}</h3>
-                  {sys.placeholder && (
-                    <span className="text-[10px] bg-yellow-50 text-yellow-700 border border-yellow-200 px-1.5 py-0.5 rounded-full">
-                      URL pending
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-gray-500 mb-3">{sys.desc}</p>
-                {sys.url ? (
-                  <p className="text-[11px] text-gray-400 font-mono truncate">{sys.url}</p>
+
+        <div className="bg-white border border-gray-200 rounded-lg p-5">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 mb-1">
+                <ExternalLink size={14} className="text-blue-500 flex-shrink-0" />
+                <h3 className="text-sm font-semibold text-gray-900">Class Schedule System</h3>
+                {hasPartnerUrl ? (
+                  <span className="text-[10px] bg-green-50 text-green-700 border border-green-200 px-1.5 py-0.5 rounded-full">
+                    Connected
+                  </span>
                 ) : (
-                  <p className="text-[11px] text-gray-400 italic">
-                    Awaiting deployment link from the Class Schedule team
-                  </p>
+                  <span className="text-[10px] bg-amber-50 text-amber-700 border border-amber-200 px-1.5 py-0.5 rounded-full">
+                    URL not set
+                  </span>
                 )}
               </div>
-              {sys.url ? (
-                <a
-                  href={sys.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex-shrink-0 px-3 py-1.5 bg-blue-600 text-white text-xs font-medium rounded-lg hover:bg-blue-700 transition-colors"
-                >
-                  Open
-                </a>
+              <p className="text-xs text-gray-500 mb-2">
+                Manages class timetables, room assignments, and schedule conflicts across programs.
+              </p>
+              {hasPartnerUrl ? (
+                <p className="text-[11px] text-gray-400 font-mono truncate">{partnerUrl}</p>
               ) : (
-                <button
-                  disabled
-                  className="flex-shrink-0 px-3 py-1.5 bg-gray-100 text-gray-400 text-xs font-medium rounded-lg cursor-not-allowed"
-                >
-                  Open
-                </button>
+                <p className="text-[11px] text-amber-600 italic">
+                  Go to Settings → Connected Systems to configure the partner URL.
+                </p>
               )}
             </div>
-          ))}
+
+            {/* Action buttons */}
+            <div className="flex flex-col gap-2 flex-shrink-0">
+              {hasPartnerUrl && (
+                <a
+                  href={partnerUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-1.5 bg-gray-100 text-gray-700 text-xs font-medium rounded-lg hover:bg-gray-200 transition-colors text-center"
+                >
+                  Open ↗
+                </a>
+              )}
+              <button
+                onClick={handleSend}
+                disabled={!hasPartnerUrl || sending}
+                title={!hasPartnerUrl ? "Configure the partner URL in Settings first" : "Push programs, subjects and curriculum to the Class Schedule System"}
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                  hasPartnerUrl && !sending
+                    ? "bg-blue-600 text-white hover:bg-blue-700"
+                    : "bg-gray-100 text-gray-400 cursor-not-allowed"
+                }`}
+              >
+                {sending ? (
+                  <Loader2 size={12} className="animate-spin" />
+                ) : (
+                  <Send size={12} />
+                )}
+                {sending ? "Sending…" : "Send Data →"}
+              </button>
+              <button
+                onClick={handlePull}
+                disabled={!hasPartnerUrl || pulling}
+                title={!hasPartnerUrl ? "Configure the partner URL in Settings first" : "Pull schedule data from the Class Schedule System"}
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                  hasPartnerUrl && !pulling
+                    ? "bg-green-600 text-white hover:bg-green-700"
+                    : "bg-gray-100 text-gray-400 cursor-not-allowed"
+                }`}
+              >
+                {pulling ? (
+                  <Loader2 size={12} className="animate-spin" />
+                ) : (
+                  <Download size={12} />
+                )}
+                {pulling ? "Pulling…" : "← Pull Schedules"}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -212,11 +351,11 @@ export default function Dashboard() {
               No schedule data received yet
             </p>
             <p className="text-xs text-gray-400 max-w-sm">
-              Once the Class Schedule system sends timetable data to{" "}
+              Use the <strong>← Pull Schedules</strong> button above, or wait for the Class Schedule system to push data to{" "}
               <code className="bg-gray-100 px-1 rounded text-[11px]">
                 POST /api/integrations/class-schedule
               </code>
-              , it will appear here.
+              .
             </p>
           </div>
         ) : (
