@@ -10,22 +10,43 @@ import {
 
 const router: IRouter = Router();
 
-function parsePartnerUrl(body: unknown): { ok: true; partnerUrl: string } | { ok: false } {
+const PRIVATE_HOSTNAME_RE = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|169\.254\.|::1|fc00:|fd[0-9a-f]{2}:|fe80:)/i;
+
+function validatePartnerUrl(body: unknown): { ok: true; partnerUrl: string } | { ok: false; reason: string } {
   if (
-    body !== null &&
-    typeof body === "object" &&
-    "partnerUrl" in body &&
-    typeof (body as Record<string, unknown>).partnerUrl === "string" &&
-    (body as Record<string, unknown>).partnerUrl !== ""
+    body === null ||
+    typeof body !== "object" ||
+    !("partnerUrl" in body) ||
+    typeof (body as Record<string, unknown>).partnerUrl !== "string" ||
+    (body as Record<string, unknown>).partnerUrl === ""
   ) {
-    try {
-      new URL((body as Record<string, unknown>).partnerUrl as string);
-      return { ok: true, partnerUrl: (body as Record<string, unknown>).partnerUrl as string };
-    } catch {
-      return { ok: false };
-    }
+    return { ok: false, reason: "partnerUrl is required and must be a non-empty string." };
   }
-  return { ok: false };
+
+  const raw = (body as Record<string, unknown>).partnerUrl as string;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return { ok: false, reason: "partnerUrl is not a valid URL." };
+  }
+
+  if (parsed.protocol !== "https:") {
+    return { ok: false, reason: "partnerUrl must use the https:// protocol." };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (PRIVATE_HOSTNAME_RE.test(host)) {
+    return { ok: false, reason: "partnerUrl must not point to a private or local network address." };
+  }
+
+  const numericIp = /^(\d{1,3}\.){3}\d{1,3}$/.test(host);
+  if (numericIp) {
+    return { ok: false, reason: "partnerUrl must use a hostname, not a raw IP address." };
+  }
+
+  return { ok: true, partnerUrl: raw.replace(/\/$/, "") };
 }
 
 router.get(
@@ -116,14 +137,14 @@ router.delete(
 router.post(
   "/integrations/push-curriculum",
   async (req, res): Promise<void> => {
-    const parsed = parsePartnerUrl(req.body);
+    const parsed = validatePartnerUrl(req.body);
     if (!parsed.ok) {
-      res.status(400).json({ error: "partnerUrl is required and must be a valid URL." });
+      res.status(400).json({ error: parsed.reason });
       return;
     }
 
     const { partnerUrl } = parsed;
-    const baseUrl = partnerUrl.replace(/\/$/, "");
+    const baseUrl = partnerUrl;
 
     const [programs, subjects, curriculumEntries] = await Promise.all([
       db.select().from(programsTable),
@@ -167,28 +188,36 @@ router.post(
 router.post(
   "/integrations/pull-schedules",
   async (req, res): Promise<void> => {
-    const parsed = parsePartnerUrl(req.body);
+    const parsed = validatePartnerUrl(req.body);
     if (!parsed.ok) {
-      res.status(400).json({ error: "partnerUrl is required and must be a valid URL." });
+      res.status(400).json({ error: parsed.reason });
       return;
     }
 
     const { partnerUrl } = parsed;
-    const baseUrl = partnerUrl.replace(/\/$/, "");
+    const baseUrl = partnerUrl;
 
-    let response: Response;
-    try {
-      response = await fetch(`${baseUrl}/api/schedules`, {
-        signal: AbortSignal.timeout(15000),
-      });
-      if (response.status === 404) {
-        response = await fetch(`${baseUrl}/api/integrations/class-schedule`, {
-          signal: AbortSignal.timeout(15000),
-        });
+    const endpointsToTry = [
+      `${baseUrl}/api/schedules`,
+      `${baseUrl}/api/integrations/class-schedule`,
+    ];
+
+    let response: Response | null = null;
+    let lastError = "";
+    for (const endpoint of endpointsToTry) {
+      try {
+        const r = await fetch(endpoint, { signal: AbortSignal.timeout(15000) });
+        if (r.status !== 404) {
+          response = r;
+          break;
+        }
+      } catch (err: unknown) {
+        lastError = err instanceof Error ? err.message : String(err);
       }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(502).json({ error: `Could not reach partner system: ${msg}` });
+    }
+
+    if (!response) {
+      res.status(502).json({ error: `Could not reach partner system: ${lastError}` });
       return;
     }
 
@@ -197,16 +226,26 @@ router.post(
       return;
     }
 
-    let schedules: unknown;
+    let body: unknown;
     try {
-      schedules = await response.json();
+      body = await response.json();
     } catch {
       res.status(502).json({ error: "Partner system returned invalid JSON." });
       return;
     }
 
-    if (!Array.isArray(schedules)) {
-      res.status(502).json({ error: "Partner system did not return an array of schedules." });
+    let schedules: Array<Record<string, unknown>>;
+    if (Array.isArray(body)) {
+      schedules = body as Array<Record<string, unknown>>;
+    } else if (
+      body !== null &&
+      typeof body === "object" &&
+      "schedules" in body &&
+      Array.isArray((body as Record<string, unknown>).schedules)
+    ) {
+      schedules = (body as { schedules: Array<Record<string, unknown>> }).schedules;
+    } else {
+      res.status(502).json({ error: "Partner system did not return a recognised schedule format." });
       return;
     }
 
