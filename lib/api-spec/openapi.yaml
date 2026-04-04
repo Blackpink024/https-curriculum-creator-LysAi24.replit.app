@@ -3,13 +3,26 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Curriculum Management System API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: programs
+    description: Academic programs
+  - name: subjects
+    description: Subjects/courses
+  - name: curriculum
+    description: Curriculum entries (subjects assigned to programs by year/semester)
+  - name: users
+    description: User management
+  - name: dashboard
+    description: Dashboard summary
+  - name: integrations
+    description: Cross-system integration endpoints
+
 paths:
   /healthz:
     get:
@@ -24,6 +37,557 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /programs:
+    get:
+      operationId: listPrograms
+      tags: [programs]
+      summary: List all programs
+      responses:
+        "200":
+          description: List of programs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Program"
+    post:
+      operationId: createProgram
+      tags: [programs]
+      summary: Create a program
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProgramBody"
+      responses:
+        "201":
+          description: Created program
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Program"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /programs/{id}:
+    get:
+      operationId: getProgram
+      tags: [programs]
+      summary: Get a program by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Program
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Program"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      operationId: updateProgram
+      tags: [programs]
+      summary: Update a program
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProgramBody"
+      responses:
+        "200":
+          description: Updated program
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Program"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteProgram
+      tags: [programs]
+      summary: Delete a program
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /subjects:
+    get:
+      operationId: listSubjects
+      tags: [subjects]
+      summary: List all subjects
+      parameters:
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of subjects
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Subject"
+    post:
+      operationId: createSubject
+      tags: [subjects]
+      summary: Create a subject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSubjectBody"
+      responses:
+        "201":
+          description: Created subject
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Subject"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /subjects/{id}:
+    get:
+      operationId: getSubject
+      tags: [subjects]
+      summary: Get a subject by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Subject
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Subject"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      operationId: updateSubject
+      tags: [subjects]
+      summary: Update a subject
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSubjectBody"
+      responses:
+        "200":
+          description: Updated subject
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Subject"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteSubject
+      tags: [subjects]
+      summary: Delete a subject
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /curriculum:
+    get:
+      operationId: listCurriculumEntries
+      tags: [curriculum]
+      summary: List curriculum entries
+      parameters:
+        - name: programId
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: year
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: semester
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: List of curriculum entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CurriculumEntryWithDetails"
+    post:
+      operationId: createCurriculumEntry
+      tags: [curriculum]
+      summary: Add a subject to a curriculum
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCurriculumEntryBody"
+      responses:
+        "201":
+          description: Created curriculum entry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurriculumEntryWithDetails"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /curriculum/{id}:
+    get:
+      operationId: getCurriculumEntry
+      tags: [curriculum]
+      summary: Get a curriculum entry by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Curriculum entry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurriculumEntryWithDetails"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      operationId: updateCurriculumEntry
+      tags: [curriculum]
+      summary: Update a curriculum entry
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCurriculumEntryBody"
+      responses:
+        "200":
+          description: Updated curriculum entry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurriculumEntryWithDetails"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteCurriculumEntry
+      tags: [curriculum]
+      summary: Remove a subject from curriculum
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /users:
+    get:
+      operationId: listUsers
+      tags: [users]
+      summary: List all users
+      responses:
+        "200":
+          description: List of users
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/User"
+    post:
+      operationId: createUser
+      tags: [users]
+      summary: Create/invite a user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserBody"
+      responses:
+        "201":
+          description: Created user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /users/{id}:
+    get:
+      operationId: getUser
+      tags: [users]
+      summary: Get a user by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: User
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      operationId: updateUser
+      tags: [users]
+      summary: Update a user
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserBody"
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteUser
+      tags: [users]
+      summary: Delete a user
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      tags: [dashboard]
+      summary: Get dashboard summary stats
+      responses:
+        "200":
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+
+  /integrations/class-schedule:
+    get:
+      operationId: listClassSchedules
+      tags: [integrations]
+      summary: List received class schedule entries
+      parameters:
+        - name: programId
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: subjectId
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: List of class schedule entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ClassScheduleEntry"
+    post:
+      operationId: receiveClassSchedules
+      tags: [integrations]
+      summary: Receive class schedule data from Class Schedule system
+      description: Accepts one or more schedule entries from the partner Class Schedule system and stores them.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReceiveClassSchedulesBody"
+      responses:
+        "201":
+          description: Schedules received and stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReceiveClassSchedulesResponse"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /integrations/class-schedule/{id}:
+    delete:
+      operationId: deleteClassSchedule
+      tags: [integrations]
+      summary: Delete a class schedule entry
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
 components:
   schemas:
     HealthStatus:
@@ -33,4 +597,398 @@ components:
           type: string
       required:
         - status
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
+
+    Program:
+      type: object
+      properties:
+        id:
+          type: integer
+        code:
+          type: string
+        name:
+          type: string
+        college:
+          type: string
+        years:
+          type: integer
+        active:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - code
+        - name
+        - college
+        - years
+        - active
+        - createdAt
+        - updatedAt
+
+    CreateProgramBody:
+      type: object
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        college:
+          type: string
+        years:
+          type: integer
+        active:
+          type: boolean
+      required:
+        - code
+        - name
+        - college
+
+    UpdateProgramBody:
+      type: object
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        college:
+          type: string
+        years:
+          type: integer
+        active:
+          type: boolean
+
+    Subject:
+      type: object
+      properties:
+        id:
+          type: integer
+        code:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        units:
+          type: integer
+        type:
+          type: string
+        lectureHours:
+          type: integer
+        labHours:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - code
+        - name
+        - description
+        - units
+        - type
+        - lectureHours
+        - labHours
+        - createdAt
+        - updatedAt
+
+    CreateSubjectBody:
+      type: object
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        units:
+          type: integer
+        type:
+          type: string
+        lectureHours:
+          type: integer
+        labHours:
+          type: integer
+      required:
+        - code
+        - name
+
+    UpdateSubjectBody:
+      type: object
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        units:
+          type: integer
+        type:
+          type: string
+        lectureHours:
+          type: integer
+        labHours:
+          type: integer
+
+    CurriculumEntryWithDetails:
+      type: object
+      properties:
+        id:
+          type: integer
+        programId:
+          type: integer
+        subjectId:
+          type: integer
+        year:
+          type: integer
+        semester:
+          type: integer
+        prerequisiteSubjectId:
+          type: ["integer", "null"]
+        subject:
+          $ref: "#/components/schemas/Subject"
+        prerequisiteSubject:
+          type: ["object", "null"]
+          properties:
+            id:
+              type: integer
+            code:
+              type: string
+            name:
+              type: string
+          required:
+            - id
+            - code
+            - name
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - programId
+        - subjectId
+        - year
+        - semester
+        - prerequisiteSubjectId
+        - subject
+        - prerequisiteSubject
+        - createdAt
+        - updatedAt
+
+    CreateCurriculumEntryBody:
+      type: object
+      properties:
+        programId:
+          type: integer
+        subjectId:
+          type: integer
+        year:
+          type: integer
+        semester:
+          type: integer
+        prerequisiteSubjectId:
+          type: ["integer", "null"]
+      required:
+        - programId
+        - subjectId
+        - year
+        - semester
+
+    UpdateCurriculumEntryBody:
+      type: object
+      properties:
+        year:
+          type: integer
+        semester:
+          type: integer
+        prerequisiteSubjectId:
+          type: ["integer", "null"]
+
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        email:
+          type: string
+        role:
+          type: string
+        programCode:
+          type: ["string", "null"]
+        year:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - name
+        - email
+        - role
+        - programCode
+        - year
+        - createdAt
+        - updatedAt
+
+    CreateUserBody:
+      type: object
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+        role:
+          type: string
+        programCode:
+          type: ["string", "null"]
+        year:
+          type: integer
+      required:
+        - name
+        - email
+
+    UpdateUserBody:
+      type: object
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+        role:
+          type: string
+        programCode:
+          type: ["string", "null"]
+        year:
+          type: integer
+
+    DashboardSummary:
+      type: object
+      properties:
+        programCount:
+          type: integer
+        subjectCount:
+          type: integer
+        curriculumEntryCount:
+          type: integer
+        userCount:
+          type: integer
+      required:
+        - programCount
+        - subjectCount
+        - curriculumEntryCount
+        - userCount
+
+    ClassScheduleEntry:
+      type: object
+      properties:
+        id:
+          type: integer
+        subjectId:
+          type: ["integer", "null"]
+        programId:
+          type: ["integer", "null"]
+        section:
+          type: ["string", "null"]
+        dayOfWeek:
+          type: string
+        startTime:
+          type: string
+        endTime:
+          type: string
+        room:
+          type: ["string", "null"]
+        teacherName:
+          type: ["string", "null"]
+        academicYear:
+          type: ["string", "null"]
+        semester:
+          type: ["integer", "null"]
+        receivedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - subjectId
+        - programId
+        - section
+        - dayOfWeek
+        - startTime
+        - endTime
+        - room
+        - teacherName
+        - academicYear
+        - semester
+        - receivedAt
+
+    ClassScheduleInput:
+      type: object
+      properties:
+        subjectId:
+          type: ["integer", "null"]
+        programId:
+          type: ["integer", "null"]
+        section:
+          type: ["string", "null"]
+        dayOfWeek:
+          type: string
+        startTime:
+          type: string
+        endTime:
+          type: string
+        room:
+          type: ["string", "null"]
+        teacherName:
+          type: ["string", "null"]
+        academicYear:
+          type: ["string", "null"]
+        semester:
+          type: ["integer", "null"]
+      required:
+        - dayOfWeek
+        - startTime
+        - endTime
+
+    ReceiveClassSchedulesBody:
+      type: object
+      properties:
+        schedules:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClassScheduleInput"
+      required:
+        - schedules
+
+    ReceiveClassSchedulesResponse:
+      type: object
+      properties:
+        received:
+          type: integer
+        message:
+          type: string
+      required:
+        - received
+        - message
 
