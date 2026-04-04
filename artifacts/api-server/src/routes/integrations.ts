@@ -207,8 +207,9 @@ router.post(
     ];
 
     let response: Response | null = null;
-    let lastError = "";
-    let triedPaths: string[] = [];
+    let networkError = "";
+    let gotAnyHttpResponse = false;
+    const triedPaths: string[] = [];
     for (const endpoint of endpointsToTry) {
       triedPaths.push(endpoint);
       try {
@@ -218,20 +219,22 @@ router.post(
           body: payload,
           signal: AbortSignal.timeout(15000),
         });
+        gotAnyHttpResponse = true;
         if (r.status !== 404) {
           response = r;
           break;
         }
       } catch (err: unknown) {
-        lastError = err instanceof Error ? err.message : String(err);
+        if (!gotAnyHttpResponse) {
+          networkError = err instanceof Error ? err.message : String(err);
+        }
       }
     }
 
     if (!response) {
+      const endpointNotFound = `Partner system has no curriculum receive endpoint. Tried: ${triedPaths.join(", ")}. Ask the Class Schedule System team to add POST /api/integrations/curriculum.`;
       res.status(502).json({
-        error: lastError
-          ? `Could not reach partner system: ${lastError}`
-          : `Partner system has no curriculum receive endpoint. Tried: ${triedPaths.join(", ")}. Ask the Class Schedule System team to add POST /api/integrations/curriculum.`,
+        error: gotAnyHttpResponse || !networkError ? endpointNotFound : `Could not reach partner system: ${networkError}`,
       });
       return;
     }
