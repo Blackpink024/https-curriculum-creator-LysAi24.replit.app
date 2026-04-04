@@ -86,6 +86,34 @@ router.get(
   },
 );
 
+/**
+ * Receive class schedule data from the Class Schedule System.
+ *
+ * Expected JSON body:
+ * {
+ *   "schedules": [
+ *     {
+ *       "dayOfWeek":  "Monday",          // required – day of week string
+ *       "startTime":  "08:00",           // required – HH:MM format
+ *       "endTime":    "09:30",           // required – HH:MM format
+ *       "subjectId":  5,                 // optional – curriculum system subject ID (nulled if unknown)
+ *       "programId":  2,                 // optional – curriculum system program ID (nulled if unknown)
+ *       "section":    "BSCS-1A",         // optional
+ *       "room":       "Room 101",        // optional
+ *       "teacherName":"Juan dela Cruz",  // optional
+ *       "academicYear":"2025-2026",      // optional
+ *       "semester":   1                  // optional – integer
+ *     }
+ *   ]
+ * }
+ *
+ * Returns 201 { received: number, message: string } on success.
+ * Returns 400 on validation error. Returns 422 on unexpected DB error.
+ *
+ * Note: subjectId and programId must reference IDs in the Curriculum System's
+ * own subjects/programs tables. Any unrecognised IDs are automatically set to
+ * null so the record is still stored.
+ */
 router.post(
   "/integrations/class-schedule",
   async (req, res): Promise<void> => {
@@ -102,11 +130,30 @@ router.post(
       return;
     }
 
-    await db.insert(classSchedulesTable).values(parsed.data.schedules);
+    const [existingSubjects, existingPrograms] = await Promise.all([
+      db.select({ id: subjectsTable.id }).from(subjectsTable),
+      db.select({ id: programsTable.id }).from(programsTable),
+    ]);
+    const validSubjectIds = new Set(existingSubjects.map((s) => s.id));
+    const validProgramIds = new Set(existingPrograms.map((p) => p.id));
+
+    const rows = parsed.data.schedules.map((s) => ({
+      ...s,
+      subjectId: s.subjectId != null && validSubjectIds.has(s.subjectId) ? s.subjectId : null,
+      programId: s.programId != null && validProgramIds.has(s.programId) ? s.programId : null,
+    }));
+
+    try {
+      await db.insert(classSchedulesTable).values(rows);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(422).json({ error: `Failed to store schedule data: ${msg}` });
+      return;
+    }
 
     res.status(201).json({
-      received: parsed.data.schedules.length,
-      message: `${parsed.data.schedules.length} schedule entry(ies) received and stored.`,
+      received: rows.length,
+      message: `${rows.length} schedule entry(ies) received and stored.`,
     });
   },
 );
@@ -152,17 +199,40 @@ router.post(
       db.select().from(curriculumEntriesTable),
     ]);
 
-    let response: Response;
-    try {
-      response = await fetch(`${baseUrl}/api/integrations/curriculum`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ programs, subjects, curriculumEntries }),
-        signal: AbortSignal.timeout(15000),
+    const payload = JSON.stringify({ programs, subjects, curriculumEntries });
+    const endpointsToTry = [
+      `${baseUrl}/api/integrations/curriculum`,
+      `${baseUrl}/api/curriculum-sync`,
+      `${baseUrl}/api/integrations/curriculum-sync`,
+    ];
+
+    let response: Response | null = null;
+    let lastError = "";
+    let triedPaths: string[] = [];
+    for (const endpoint of endpointsToTry) {
+      triedPaths.push(endpoint);
+      try {
+        const r = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: payload,
+          signal: AbortSignal.timeout(15000),
+        });
+        if (r.status !== 404) {
+          response = r;
+          break;
+        }
+      } catch (err: unknown) {
+        lastError = err instanceof Error ? err.message : String(err);
+      }
+    }
+
+    if (!response) {
+      res.status(502).json({
+        error: lastError
+          ? `Could not reach partner system: ${lastError}`
+          : `Partner system has no curriculum receive endpoint. Tried: ${triedPaths.join(", ")}. Ask the Class Schedule System team to add POST /api/integrations/curriculum.`,
       });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(502).json({ error: `Could not reach partner system: ${msg}` });
       return;
     }
 
