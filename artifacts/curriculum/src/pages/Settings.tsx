@@ -58,9 +58,14 @@ export default function Settings() {
   const [partnerUrl, setPartnerUrl] = useState("");
   const [partnerUrlInput, setPartnerUrlInput] = useState("");
   const [savedPartner, setSavedPartner] = useState(false);
+  const [partnerUrlError, setPartnerUrlError] = useState("");
 
   useEffect(() => {
-    const saved = localStorage.getItem(PARTNER_URL_KEY) ?? "";
+    let saved = localStorage.getItem(PARTNER_URL_KEY) ?? "";
+    if (saved && !/^https?:\/\//i.test(saved)) {
+      saved = `https://${saved}`;
+      localStorage.setItem(PARTNER_URL_KEY, saved);
+    }
     setPartnerUrl(saved);
     setPartnerUrlInput(saved);
   }, []);
@@ -97,9 +102,32 @@ export default function Settings() {
   };
 
   const savePartnerUrl = () => {
-    const trimmed = partnerUrlInput.trim().replace(/\/$/, "");
-    localStorage.setItem(PARTNER_URL_KEY, trimmed);
-    setPartnerUrl(trimmed);
+    setPartnerUrlError("");
+    let raw = partnerUrlInput.trim().replace(/\/$/, "");
+    if (!raw) {
+      localStorage.removeItem(PARTNER_URL_KEY);
+      setPartnerUrl("");
+      setPartnerUrlInput("");
+      setSavedPartner(true);
+      setTimeout(() => setSavedPartner(false), 2500);
+      return;
+    }
+    if (!/^https?:\/\//i.test(raw)) {
+      raw = `https://${raw}`;
+      setPartnerUrlInput(raw);
+    }
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol !== "https:") {
+        setPartnerUrlError("URL must start with https://");
+        return;
+      }
+    } catch {
+      setPartnerUrlError("Please enter a valid URL (e.g. https://your-app.replit.app)");
+      return;
+    }
+    localStorage.setItem(PARTNER_URL_KEY, raw);
+    setPartnerUrl(raw);
     setSavedPartner(true);
     setTimeout(() => setSavedPartner(false), 2500);
   };
@@ -179,11 +207,16 @@ export default function Settings() {
           </p>
           <div className="flex items-center gap-2">
             <input
-              type="url"
+              type="text"
               value={partnerUrlInput}
-              onChange={(e) => setPartnerUrlInput(e.target.value)}
+              onChange={(e) => { setPartnerUrlInput(e.target.value); setPartnerUrlError(""); }}
+              onKeyDown={(e) => e.key === "Enter" && savePartnerUrl()}
               placeholder="https://class-scheduler.replit.app"
-              className="flex-1 text-sm border border-gray-200 rounded-lg px-3 py-2 font-mono text-gray-800 placeholder-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              className={`flex-1 text-sm border rounded-lg px-3 py-2 font-mono text-gray-800 placeholder-gray-300 focus:outline-none focus:ring-2 focus:border-transparent ${
+                partnerUrlError
+                  ? "border-red-400 focus:ring-red-400"
+                  : "border-gray-200 focus:ring-blue-500"
+              }`}
             />
             <button
               onClick={savePartnerUrl}
@@ -202,6 +235,9 @@ export default function Settings() {
               )}
             </button>
           </div>
+          {partnerUrlError && (
+            <p className="text-xs text-red-500 mt-1.5">{partnerUrlError}</p>
+          )}
           {partnerUrl ? (
             <p className="text-[11px] text-green-600 mt-2 flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full bg-green-500 inline-block" />

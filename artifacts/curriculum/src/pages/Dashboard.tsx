@@ -106,7 +106,11 @@ export default function Dashboard() {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   useEffect(() => {
-    const saved = localStorage.getItem(PARTNER_URL_KEY) ?? "";
+    let saved = localStorage.getItem(PARTNER_URL_KEY) ?? "";
+    if (saved && !/^https?:\/\//i.test(saved)) {
+      saved = `https://${saved}`;
+      localStorage.setItem(PARTNER_URL_KEY, saved);
+    }
     setPartnerUrl(saved);
   }, []);
 
