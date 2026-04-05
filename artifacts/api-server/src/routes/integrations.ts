@@ -998,6 +998,7 @@ router.post(
         }
       } else if (record.requestType === "pull_schedules") {
         const endpointsToTry = [`${record.partnerUrl}/api/schedules`, `${record.partnerUrl}/api/integrations/class-schedule`];
+        let pulled = false;
         for (const endpoint of endpointsToTry) {
           try {
             const r = await fetch(endpoint, { signal: AbortSignal.timeout(15000) });
@@ -1024,9 +1025,16 @@ router.post(
               } else {
                 transferResult = { imported: 0 };
               }
+              pulled = true;
+              break;
+            } else if (r.status !== 404) {
+              transferError = `Partner responded with status ${r.status} at ${endpoint}`;
               break;
             }
           } catch { }
+        }
+        if (!pulled && !transferError) {
+          transferError = "No reachable schedule endpoint found on the partner system.";
         }
       } else if (record.requestType === "send_enrollment") {
         const payload = await buildCurriculumPayload();
@@ -1065,6 +1073,7 @@ router.post(
         ]);
         const validSubjectIds = new Set(existingSubjects.map((s) => s.id));
         const validProgramIds = new Set(existingPrograms.map((p) => p.id));
+        let pulled = false;
         for (const endpoint of endpointsToTry) {
           try {
             const r = await fetch(endpoint, { signal: AbortSignal.timeout(15000) });
@@ -1091,9 +1100,16 @@ router.post(
               } else {
                 transferResult = { imported: 0 };
               }
+              pulled = true;
+              break;
+            } else if (r.status !== 404) {
+              transferError = `Partner responded with status ${r.status} at ${endpoint}`;
               break;
             }
           } catch { }
+        }
+        if (!pulled && !transferError) {
+          transferError = "No reachable enrollment endpoint found on the partner system.";
         }
       }
     } catch (err: unknown) {
