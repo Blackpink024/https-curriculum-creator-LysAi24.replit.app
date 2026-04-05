@@ -1,6 +1,13 @@
 import { Router, type IRouter } from "express";
-import { eq, and } from "drizzle-orm";
-import { db, classSchedulesTable, programsTable, subjectsTable, curriculumEntriesTable } from "@workspace/db";
+import { eq, and, desc } from "drizzle-orm";
+import {
+  db,
+  classSchedulesTable,
+  programsTable,
+  subjectsTable,
+  curriculumEntriesTable,
+  integrationRequestsTable,
+} from "@workspace/db";
 import {
   ListClassSchedulesQueryParams,
   ListClassSchedulesResponse,
@@ -49,6 +56,98 @@ function validatePartnerUrl(body: unknown): { ok: true; partnerUrl: string } | {
   return { ok: true, partnerUrl: raw.replace(/\/$/, "") };
 }
 
+/**
+ * Helper: Build a clean curriculum payload without internal timestamps.
+ * Used by both GET /api/integrations/curriculum and POST /api/integrations/push-curriculum.
+ */
+async function buildCurriculumPayload() {
+  const [programs, subjects, curriculumEntries] = await Promise.all([
+    db.select({
+      id: programsTable.id,
+      code: programsTable.code,
+      name: programsTable.name,
+      college: programsTable.college,
+      years: programsTable.years,
+      active: programsTable.active,
+    }).from(programsTable),
+    db.select({
+      id: subjectsTable.id,
+      code: subjectsTable.code,
+      name: subjectsTable.name,
+      units: subjectsTable.units,
+      type: subjectsTable.type,
+      lectureHours: subjectsTable.lectureHours,
+      labHours: subjectsTable.labHours,
+    }).from(subjectsTable),
+    db.select({
+      id: curriculumEntriesTable.id,
+      programId: curriculumEntriesTable.programId,
+      subjectId: curriculumEntriesTable.subjectId,
+      year: curriculumEntriesTable.year,
+      semester: curriculumEntriesTable.semester,
+      prerequisiteSubjectId: curriculumEntriesTable.prerequisiteSubjectId,
+    }).from(curriculumEntriesTable),
+  ]);
+  return { programs, subjects, curriculumEntries };
+}
+
+/**
+ * GET /api/integrations/curriculum
+ *
+ * Public endpoint for the partner (Class Schedule System) to pull curriculum data
+ * on-demand. Returns a clean payload — no internal timestamps.
+ * Each request is logged to the integration_requests table.
+ *
+ * Response shape:
+ * {
+ *   programs: [{ id, code, name, college, years, active }],
+ *   subjects: [{ id, code, name, units, type, lectureHours, labHours }],
+ *   curriculumEntries: [{ id, programId, subjectId, year, semester, prerequisiteSubjectId }]
+ * }
+ *
+ * Note: Use the `id` field in programs/subjects when sending schedules back via
+ * POST /api/integrations/class-schedule — set programId and subjectId to those values.
+ */
+router.get(
+  "/integrations/curriculum",
+  async (req, res): Promise<void> => {
+    const callerIp = (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim()
+      ?? req.socket.remoteAddress
+      ?? null;
+
+    const payload = await buildCurriculumPayload();
+
+    await db.insert(integrationRequestsTable).values({
+      endpoint: "GET /api/integrations/curriculum",
+      callerIp,
+    }).catch(() => {});
+
+    res.json(payload);
+  },
+);
+
+/**
+ * GET /api/integrations/request-log
+ *
+ * Returns recent integration pull requests for Dashboard notification.
+ * Query param: limit (default 10, max 50)
+ */
+router.get(
+  "/integrations/request-log",
+  async (req, res): Promise<void> => {
+    const rawLimit = Number(req.query.limit ?? 10);
+    const limit = isNaN(rawLimit) || rawLimit < 1 ? 10 : Math.min(rawLimit, 50);
+
+    const rows = await db
+      .select()
+      .from(integrationRequestsTable)
+      .orderBy(desc(integrationRequestsTable.requestedAt))
+      .limit(limit);
+
+    res.json(rows);
+  },
+);
+
 router.get(
   "/integrations/class-schedule",
   async (req, res): Promise<void> => {
@@ -96,8 +195,8 @@ router.get(
  *       "dayOfWeek":  "Monday",          // required – day of week string
  *       "startTime":  "08:00",           // required – HH:MM format
  *       "endTime":    "09:30",           // required – HH:MM format
- *       "subjectId":  5,                 // optional – curriculum system subject ID (nulled if unknown)
- *       "programId":  2,                 // optional – curriculum system program ID (nulled if unknown)
+ *       "subjectId":  5,                 // optional – use the id from GET /api/integrations/curriculum
+ *       "programId":  2,                 // optional – use the id from GET /api/integrations/curriculum
  *       "section":    "BSCS-1A",         // optional
  *       "room":       "Room 101",        // optional
  *       "teacherName":"Juan dela Cruz",  // optional
@@ -111,8 +210,8 @@ router.get(
  * Returns 400 on validation error. Returns 422 on unexpected DB error.
  *
  * Note: subjectId and programId must reference IDs in the Curriculum System's
- * own subjects/programs tables. Any unrecognised IDs are automatically set to
- * null so the record is still stored.
+ * own subjects/programs tables. Call GET /api/integrations/curriculum first to
+ * get the correct IDs. Any unrecognised IDs are automatically set to null.
  */
 router.post(
   "/integrations/class-schedule",
@@ -193,13 +292,9 @@ router.post(
     const { partnerUrl } = parsed;
     const baseUrl = partnerUrl;
 
-    const [programs, subjects, curriculumEntries] = await Promise.all([
-      db.select().from(programsTable),
-      db.select().from(subjectsTable),
-      db.select().from(curriculumEntriesTable),
-    ]);
+    const payload = await buildCurriculumPayload();
+    const payloadJson = JSON.stringify(payload);
 
-    const payload = JSON.stringify({ programs, subjects, curriculumEntries });
     const endpointsToTry = [
       `${baseUrl}/api/integrations/curriculum`,
       `${baseUrl}/api/curriculum-sync`,
@@ -216,7 +311,7 @@ router.post(
         const r = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: payload,
+          body: payloadJson,
           signal: AbortSignal.timeout(15000),
         });
         gotAnyHttpResponse = true;
@@ -252,7 +347,11 @@ router.post(
     }
 
     res.json({
-      sent: { programs: programs.length, subjects: subjects.length, curriculumEntries: curriculumEntries.length },
+      sent: {
+        programs: payload.programs.length,
+        subjects: payload.subjects.length,
+        curriculumEntries: payload.curriculumEntries.length,
+      },
       partnerResponse: data,
     });
   },

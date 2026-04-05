@@ -23,6 +23,7 @@ import {
   ChevronRight,
   Copy,
   Check,
+  Clock,
 } from "lucide-react";
 import {
   useGetDashboardSummary,
@@ -98,6 +99,17 @@ interface Toast {
 
 let toastCounter = 0;
 
+function formatRelativeTime(date: Date): string {
+  const diffMs = Date.now() - date.getTime();
+  const diffMins = Math.floor(diffMs / 60000);
+  if (diffMins < 1) return "just now";
+  if (diffMins < 60) return `${diffMins} minute${diffMins === 1 ? "" : "s"} ago`;
+  const diffHrs = Math.floor(diffMins / 60);
+  if (diffHrs < 24) return `${diffHrs} hour${diffHrs === 1 ? "" : "s"} ago`;
+  const diffDays = Math.floor(diffHrs / 24);
+  return `${diffDays} day${diffDays === 1 ? "" : "s"} ago`;
+}
+
 function SetupGuideSection({
   label,
   code,
@@ -141,6 +153,8 @@ export default function Dashboard() {
   const [showSetupGuide, setShowSetupGuide] = useState(false);
   const [copiedA, setCopiedA] = useState(false);
   const [copiedB, setCopiedB] = useState(false);
+  const [copiedC, setCopiedC] = useState(false);
+  const [lastPartnerPull, setLastPartnerPull] = useState<Date | null>(null);
 
   useEffect(() => {
     let saved = localStorage.getItem(PARTNER_URL_KEY) ?? "";
@@ -150,6 +164,24 @@ export default function Dashboard() {
     }
     setPartnerUrl(saved);
   }, []);
+
+  const fetchLastPull = useCallback(async () => {
+    try {
+      const res = await fetch(`${window.location.origin}/api/integrations/request-log?limit=1`);
+      if (!res.ok) return;
+      const rows = await res.json() as Array<{ requestedAt: string }>;
+      if (rows.length > 0) {
+        setLastPartnerPull(new Date(rows[0].requestedAt));
+      }
+    } catch {
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchLastPull();
+    const interval = setInterval(fetchLastPull, 60000);
+    return () => clearInterval(interval);
+  }, [fetchLastPull]);
 
   const addToast = useCallback((type: ToastType, message: string) => {
     const id = ++toastCounter;
@@ -340,6 +372,14 @@ export default function Dashboard() {
                   Go to Settings → Connected Systems to configure the partner URL.
                 </p>
               )}
+              <div className="flex items-center gap-1 mt-1">
+                <Clock size={10} className={lastPartnerPull ? "text-blue-400" : "text-gray-300"} />
+                <span className={`text-[10px] ${lastPartnerPull ? "text-blue-500" : "text-gray-400 italic"}`}>
+                  {lastPartnerPull
+                    ? `Partner last pulled our data: ${formatRelativeTime(lastPartnerPull)}`
+                    : "Partner has not pulled our data yet"}
+                </span>
+              </div>
             </div>
 
             {/* Action buttons */}
@@ -404,7 +444,7 @@ export default function Dashboard() {
               {showSetupGuide && (
                 <button
                   onClick={() => copyToClipboard(
-                    `=== SECTION A: Add this endpoint to the Class Schedule System ===\n\nPOST /api/integrations/curriculum\n\nReceives curriculum data from the Curriculum System. Expected JSON body:\n{\n  "programs": [{ "id": 1, "code": "BSCS", "name": "BS Computer Science", "years": 4 }],\n  "subjects": [{ "id": 1, "code": "CS101", "name": "Programming 1", "lectureHours": 3, "labHours": 0 }],\n  "curriculumEntries": [{ "id": 1, "programId": 1, "subjectId": 1, "yearLevel": 1, "semester": 1 }]\n}\nReturn any HTTP 200 or 201 JSON on success, e.g. { "received": true }.\n\n=== SECTION B: Push schedule data TO the Curriculum System ===\n\nPOST ${window.location.origin}/api/integrations/class-schedule\n\nRequired body:\n{\n  "schedules": [\n    {\n      "dayOfWeek":    "Monday",\n      "startTime":    "08:00",\n      "endTime":      "09:30",\n      "section":      "BSCS-1A",\n      "room":         "Room 101",\n      "teacherName":  "Juan Dela Cruz",\n      "academicYear": "2025-2026",\n      "semester":     1,\n      "subjectId":    null,\n      "programId":    null\n    }\n  ]\n}\nReturns 201 { "received": N, "message": "..." } on success.`,
+                    `=== SECTION A: Add this endpoint to the Class Schedule System ===\n\nPOST /api/integrations/curriculum\n\nReceives curriculum data. Expected JSON body:\n{\n  "programs": [{ "id": 1, "code": "BSCS", "name": "BS Computer Science", "years": 4 }],\n  "subjects": [{ "id": 1, "code": "CS101", "name": "Programming 1", "lectureHours": 3, "labHours": 0 }],\n  "curriculumEntries": [{ "id": 1, "programId": 1, "subjectId": 1, "year": 1, "semester": 1 }]\n}\nReturn any HTTP 200 or 201 JSON on success, e.g. { "received": true }.\n\n=== SECTION B: Push schedule data TO the Curriculum System ===\n\nPOST ${window.location.origin}/api/integrations/class-schedule\n\nRequired body:\n{\n  "schedules": [\n    {\n      "dayOfWeek":    "Monday",\n      "startTime":    "08:00",\n      "endTime":      "09:30",\n      "section":      "BSCS-1A",\n      "room":         "Room 101",\n      "teacherName":  "Juan Dela Cruz",\n      "academicYear": "2025-2026",\n      "semester":     1,\n      "subjectId":    1,\n      "programId":    1\n    }\n  ]\n}\nReturns 201 { "received": N, "message": "..." } on success.\n\n=== SECTION C: Pull curriculum data (no push needed) ===\n\nGET ${window.location.origin}/api/integrations/curriculum\n\nReturns current programs, subjects, and curriculum entries (no timestamps).\nUse the "id" from programs as programId and "id" from subjects as subjectId when pushing schedules.`,
                     setCopiedA,
                   )}
                   className="flex items-center gap-1 text-[10px] font-medium text-blue-600 hover:text-blue-800 transition-colors"
@@ -439,9 +479,28 @@ export default function Dashboard() {
                     setCopiedA,
                   )}
                 />
+                {/* Section C */}
+                <SetupGuideSection
+                  label="C. Alternative — partner can pull curriculum data (no push needed)"
+                  code={`GET ${window.location.origin}/api/integrations/curriculum\n\n` +
+`No body required. Returns a clean curriculum snapshot:\n` +
+`{\n` +
+`  "programs": [{ "id": 1, "code": "BSCS", "name": "BS Computer Science", "years": 4, "active": true }],\n` +
+`  "subjects": [{ "id": 1, "code": "CS101", "name": "Programming 1", "units": 3, "lectureHours": 3, "labHours": 0 }],\n` +
+`  "curriculumEntries": [{ "id": 1, "programId": 1, "subjectId": 1, "year": 1, "semester": 1 }]\n` +
+`}\n\n` +
+`IMPORTANT: When pushing schedules back, use the "id" values above as:\n` +
+`  - programId  ← the "id" from the programs list\n` +
+`  - subjectId  ← the "id" from the subjects list`}
+                  copied={copiedC}
+                  onCopy={() => copyToClipboard(
+                    `GET ${window.location.origin}/api/integrations/curriculum\n\nNo body required. Returns:\n{\n  "programs": [{ "id": 1, "code": "BSCS", "name": "BS Computer Science", "years": 4 }],\n  "subjects": [{ "id": 1, "code": "CS101", "name": "Programming 1", "units": 3 }],\n  "curriculumEntries": [{ "id": 1, "programId": 1, "subjectId": 1, "year": 1, "semester": 1 }]\n}\nIMPORTANT: Use the "id" from programs as programId, and "id" from subjects as subjectId when pushing schedules.`,
+                    setCopiedC,
+                  )}
+                />
                 {/* Section B */}
                 <SetupGuideSection
-                  label="B. Fix the Push button — call this endpoint on the Curriculum System"
+                  label="B. Push schedule data TO the Curriculum System"
                   code={`POST ${window.location.origin}/api/integrations/class-schedule\n\n` +
 `Required body:\n` +
 `{\n` +
