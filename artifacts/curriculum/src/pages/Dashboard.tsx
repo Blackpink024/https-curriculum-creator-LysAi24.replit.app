@@ -470,16 +470,6 @@ export default function Dashboard() {
 
             {/* Action buttons */}
             <div className="flex flex-col gap-2 flex-shrink-0">
-              {hasPartnerUrl && (
-                <a
-                  href={partnerUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-3 py-1.5 bg-gray-100 text-gray-700 text-xs font-medium rounded-lg hover:bg-gray-200 transition-colors text-center"
-                >
-                  Open ↗
-                </a>
-              )}
               <button
                 onClick={handleSend}
                 disabled={!hasPartnerUrl || sending}
@@ -661,16 +651,6 @@ export default function Dashboard() {
               </div>
             </div>
             <div className="flex flex-col gap-2 flex-shrink-0">
-              {hasEnrollmentUrl && (
-                <a
-                  href={enrollmentUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-3 py-1.5 bg-gray-100 text-gray-700 text-xs font-medium rounded-lg hover:bg-gray-200 transition-colors text-center"
-                >
-                  Open ↗
-                </a>
-              )}
               <button
                 onClick={handleEnrollmentSend}
                 disabled={!hasEnrollmentUrl || enrollmentSending}
