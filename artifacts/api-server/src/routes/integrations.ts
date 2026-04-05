@@ -1198,6 +1198,7 @@ router.post(
  * POST /api/integrations/incoming-exchange-request/:id/status
  *
  * Receive a status update (approved/rejected) from the partner for an outgoing request.
+ * When approved, execute the actual data transfer for our outgoing request.
  */
 router.post(
   "/integrations/incoming-exchange-request/:id/status",
@@ -1209,10 +1210,10 @@ router.post(
     }
 
     const body = req.body as Record<string, unknown>;
-    const status = typeof body.status === "string" ? body.status : null;
-    const message = typeof body.message === "string" ? body.message : null;
+    const partnerStatus = typeof body.status === "string" ? body.status : null;
+    const partnerMessage = typeof body.message === "string" ? body.message : null;
 
-    if (!status || !["approved", "rejected"].includes(status)) {
+    if (!partnerStatus || !["approved", "rejected"].includes(partnerStatus)) {
       res.status(400).json({ error: "status must be 'approved' or 'rejected'." });
       return;
     }
@@ -1223,11 +1224,176 @@ router.post(
       return;
     }
 
+    if (partnerStatus === "rejected") {
+      await db.update(dataExchangeRequestsTable)
+        .set({ status: "rejected", resolvedAt: new Date(), ...(partnerMessage ? { message: partnerMessage } : {}) })
+        .where(eq(dataExchangeRequestsTable.id, id));
+      res.json({ updated: true });
+      return;
+    }
+
+    let transferResult: Record<string, unknown> = {};
+    let transferError: string | null = null;
+
+    try {
+      if (record.requestType === "send_curriculum") {
+        const payload = await buildCurriculumPayload();
+        const endpointsToTry = [
+          `${record.partnerUrl}/api/integrations/curriculum`,
+          `${record.partnerUrl}/api/curriculum-sync`,
+          `${record.partnerUrl}/api/integrations/curriculum-sync`,
+        ];
+        let sent = false;
+        for (const endpoint of endpointsToTry) {
+          try {
+            const r = await fetch(endpoint, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+              signal: AbortSignal.timeout(15000),
+            });
+            if (r.ok) {
+              transferResult = { sent: { programs: payload.programs.length, subjects: payload.subjects.length, curriculumEntries: payload.curriculumEntries.length } };
+              sent = true;
+              break;
+            } else if (r.status !== 404) {
+              transferError = `Partner responded with status ${r.status} at ${endpoint}`;
+              break;
+            }
+          } catch { }
+        }
+        if (!sent && !transferError) {
+          transferError = "No reachable curriculum endpoint found on the partner system.";
+        }
+      } else if (record.requestType === "pull_schedules") {
+        const endpointsToTry = [`${record.partnerUrl}/api/schedules`, `${record.partnerUrl}/api/integrations/class-schedule`];
+        let pulled = false;
+        for (const endpoint of endpointsToTry) {
+          try {
+            const r = await fetch(endpoint, { signal: AbortSignal.timeout(15000) });
+            if (r.ok) {
+              const respBody = await r.json() as unknown;
+              const schedules: Array<Record<string, unknown>> = Array.isArray(respBody) ? respBody as Array<Record<string, unknown>> :
+                (respBody && typeof respBody === "object" && "schedules" in respBody && Array.isArray((respBody as Record<string, unknown>).schedules))
+                  ? (respBody as { schedules: Array<Record<string, unknown>> }).schedules : [];
+              if (schedules.length > 0) {
+                const rows = schedules.map((s) => ({
+                  subjectId: typeof s.subjectId === "number" ? s.subjectId : null,
+                  programId: typeof s.programId === "number" ? s.programId : null,
+                  section: typeof s.section === "string" ? s.section : null,
+                  dayOfWeek: typeof s.dayOfWeek === "string" ? s.dayOfWeek : "Monday",
+                  startTime: typeof s.startTime === "string" ? s.startTime : "00:00",
+                  endTime: typeof s.endTime === "string" ? s.endTime : "00:00",
+                  room: typeof s.room === "string" ? s.room : null,
+                  teacherName: typeof s.teacherName === "string" ? s.teacherName : null,
+                  academicYear: typeof s.academicYear === "string" ? s.academicYear : null,
+                  semester: typeof s.semester === "number" ? s.semester : null,
+                }));
+                await db.insert(classSchedulesTable).values(rows);
+                transferResult = { imported: rows.length };
+              } else {
+                transferResult = { imported: 0 };
+              }
+              pulled = true;
+              break;
+            } else if (r.status !== 404) {
+              transferError = `Partner responded with status ${r.status} at ${endpoint}`;
+              break;
+            }
+          } catch { }
+        }
+        if (!pulled && !transferError) {
+          transferError = "No reachable schedule endpoint found on the partner system.";
+        }
+      } else if (record.requestType === "send_enrollment") {
+        const payload = await buildCurriculumPayload();
+        const endpointsToTry = [
+          `${record.partnerUrl}/api/integrations/curriculum`,
+          `${record.partnerUrl}/api/curriculum-sync`,
+          `${record.partnerUrl}/api/integrations/curriculum-sync`,
+        ];
+        let sent = false;
+        for (const endpoint of endpointsToTry) {
+          try {
+            const r = await fetch(endpoint, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+              signal: AbortSignal.timeout(15000),
+            });
+            if (r.ok) {
+              transferResult = { sent: { programs: payload.programs.length, subjects: payload.subjects.length, curriculumEntries: payload.curriculumEntries.length } };
+              sent = true;
+              break;
+            } else if (r.status !== 404) {
+              transferError = `Partner responded with status ${r.status} at ${endpoint}`;
+              break;
+            }
+          } catch { }
+        }
+        if (!sent && !transferError) {
+          transferError = "No reachable curriculum endpoint found on the partner system.";
+        }
+      } else if (record.requestType === "pull_enrollment") {
+        const endpointsToTry = [`${record.partnerUrl}/api/enrollments`, `${record.partnerUrl}/api/integrations/enrollment-data`];
+        const [existingSubjects, existingPrograms] = await Promise.all([
+          db.select({ id: subjectsTable.id }).from(subjectsTable),
+          db.select({ id: programsTable.id }).from(programsTable),
+        ]);
+        const validSubjectIds = new Set(existingSubjects.map((s) => s.id));
+        const validProgramIds = new Set(existingPrograms.map((p) => p.id));
+        let pulled = false;
+        for (const endpoint of endpointsToTry) {
+          try {
+            const r = await fetch(endpoint, { signal: AbortSignal.timeout(15000) });
+            if (r.ok) {
+              const respBody = await r.json() as unknown;
+              const enrollments: Array<Record<string, unknown>> = Array.isArray(respBody) ? respBody as Array<Record<string, unknown>> :
+                (respBody && typeof respBody === "object" && "enrollments" in respBody && Array.isArray((respBody as Record<string, unknown>).enrollments))
+                  ? (respBody as { enrollments: Array<Record<string, unknown>> }).enrollments : [];
+              if (enrollments.length > 0) {
+                const rows = enrollments.map((e) => {
+                  const rawSubjectId = typeof e.subjectId === "number" ? e.subjectId : null;
+                  const rawProgramId = typeof e.programId === "number" ? e.programId : null;
+                  return {
+                    subjectId: rawSubjectId != null && validSubjectIds.has(rawSubjectId) ? rawSubjectId : null,
+                    programId: rawProgramId != null && validProgramIds.has(rawProgramId) ? rawProgramId : null,
+                    section: typeof e.section === "string" ? e.section : null,
+                    studentCount: typeof e.studentCount === "number" ? e.studentCount : null,
+                    academicYear: typeof e.academicYear === "string" ? e.academicYear : null,
+                    semester: typeof e.semester === "number" ? e.semester : null,
+                  };
+                });
+                await db.insert(enrollmentDataTable).values(rows);
+                transferResult = { imported: rows.length };
+              } else {
+                transferResult = { imported: 0 };
+              }
+              pulled = true;
+              break;
+            } else if (r.status !== 404) {
+              transferError = `Partner responded with status ${r.status} at ${endpoint}`;
+              break;
+            }
+          } catch { }
+        }
+        if (!pulled && !transferError) {
+          transferError = "No reachable enrollment endpoint found on the partner system.";
+        }
+      }
+    } catch (err: unknown) {
+      transferError = err instanceof Error ? err.message : String(err);
+      console.warn("[exchange-request/status] Transfer error after outgoing approval:", transferError);
+    }
+
+    const finalStatus = transferError ? "rejected" : "approved";
+    const finalMessage = transferError ?? partnerMessage ?? null;
+
     await db.update(dataExchangeRequestsTable)
-      .set({ status, resolvedAt: new Date(), ...(message ? { message } : {}) })
+      .set({ status: finalStatus, resolvedAt: new Date(), message: finalMessage })
       .where(eq(dataExchangeRequestsTable.id, id));
 
-    res.json({ updated: true });
+    res.json({ updated: true, status: finalStatus, transferResult, ...(transferError ? { error: transferError } : {}) });
   },
 );
 
