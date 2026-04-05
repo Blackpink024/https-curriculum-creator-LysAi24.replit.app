@@ -188,10 +188,6 @@ export default function Dashboard() {
 
   const [partnerUrl, setPartnerUrl] = useState("");
   const [enrollmentUrl, setEnrollmentUrl] = useState("");
-  const [sending, setSending] = useState(false);
-  const [pulling, setPulling] = useState(false);
-  const [enrollmentSending, setEnrollmentSending] = useState(false);
-  const [enrollmentPulling, setEnrollmentPulling] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [showSetupGuide, setShowSetupGuide] = useState(false);
   const [showEnrollmentSetupGuide, setShowEnrollmentSetupGuide] = useState(false);
@@ -304,115 +300,6 @@ export default function Dashboard() {
       doSet();
     }
   }, []);
-
-  const handleSend = async () => {
-    if (!partnerUrl || sending) return;
-    setSending(true);
-    try {
-      const res = await fetch(`${apiBase}/integrations/push-curriculum`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ partnerUrl }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        const msg: string = data.error ?? "Failed to send data to Class Schedule System.";
-        if (/no curriculum receive endpoint/i.test(msg)) {
-          addToast("error", "Partner hasn't set up their receive endpoint yet — see the Setup Guide below.");
-          setShowSetupGuide(true);
-        } else {
-          addToast("error", msg);
-        }
-      } else {
-        const { sent } = data as { sent: { programs: number; subjects: number; curriculumEntries: number } };
-        addToast(
-          "success",
-          `Sent ${sent.programs} programs, ${sent.subjects} subjects, and ${sent.curriculumEntries} curriculum entries.`,
-        );
-        setShowSetupGuide(false);
-      }
-    } catch {
-      addToast("error", "Network error — could not reach the API.");
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const handlePull = async () => {
-    if (!partnerUrl || pulling) return;
-    setPulling(true);
-    try {
-      const res = await fetch(`${apiBase}/integrations/pull-schedules`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ partnerUrl }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        addToast("error", data.error ?? "Failed to pull schedules from Class Schedule System.");
-      } else {
-        const { imported } = data as { imported: number };
-        addToast("success", `Pulled ${imported} schedule(s) from partner system.`);
-        await queryClient.invalidateQueries({ queryKey: ["class-schedules"] });
-        await queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
-      }
-    } catch {
-      addToast("error", "Network error — could not reach the API.");
-    } finally {
-      setPulling(false);
-    }
-  };
-
-  const handleEnrollmentSend = async () => {
-    if (!enrollmentUrl || enrollmentSending) return;
-    setEnrollmentSending(true);
-    try {
-      const res = await fetch(`${apiBase}/integrations/push-curriculum-to-enrollment`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ partnerUrl: enrollmentUrl }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        addToast("error", data.error ?? "Failed to send data to Enrollment System.");
-      } else {
-        const { sent } = data as { sent: { programs: number; subjects: number; curriculumEntries: number } };
-        addToast(
-          "success",
-          `Sent ${sent.programs} programs, ${sent.subjects} subjects, and ${sent.curriculumEntries} curriculum entries to Enrollment System.`,
-        );
-      }
-    } catch {
-      addToast("error", "Network error — could not reach the API.");
-    } finally {
-      setEnrollmentSending(false);
-    }
-  };
-
-  const handleEnrollmentPull = async () => {
-    if (!enrollmentUrl || enrollmentPulling) return;
-    setEnrollmentPulling(true);
-    try {
-      const res = await fetch(`${apiBase}/integrations/pull-enrollment-data`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ partnerUrl: enrollmentUrl }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        addToast("error", data.error ?? "Failed to pull enrollment data from Enrollment System.");
-      } else {
-        const { imported } = data as { imported: number };
-        addToast("success", `Pulled ${imported} enrollment record(s) from Enrollment System.`);
-        await queryClient.invalidateQueries({ queryKey: ["/api/integrations/enrollment-data"] });
-        setLastEnrollmentPull(new Date());
-      }
-    } catch {
-      addToast("error", "Network error — could not reach the API.");
-    } finally {
-      setEnrollmentPulling(false);
-    }
-  };
 
   const handleRequest = async (systemName: string, requestType: string, url: string) => {
     const key = `${systemName}:${requestType}`;
