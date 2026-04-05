@@ -480,7 +480,7 @@ export default function Dashboard() {
 `  programId / subjectId when pushing schedules back to us.`}
                   copied={copiedA}
                   onCopy={() => copyToClipboard(
-                    `POST /api/integrations/curriculum\n\nReceives curriculum data from the Curriculum System. Expected JSON body:\n{\n  "programs": [{ "id": 1, "code": "BSCS", "name": "BS Computer Science", "years": 4 }],\n  "subjects": [{ "id": 1, "code": "CS101", "name": "Programming 1", "lectureHours": 3, "labHours": 0 }],\n  "curriculumEntries": [{ "id": 1, "programId": 1, "subjectId": 1, "yearLevel": 1, "semester": 1 }]\n}\nReturn any HTTP 200 or 201 JSON on success, e.g. { "received": true }.`,
+                    `POST /api/integrations/curriculum\n\nReceives curriculum data from the Curriculum System. Expected JSON body:\n{\n  "programs": [{ "id": 1, "code": "BSCS", "name": "BS Computer Science", "college": "...", "years": 4 }],\n  "subjects": [{ "id": 1, "code": "CS101", "name": "Programming 1" }],\n  "curriculumEntries": [{ "id": 1, "programId": 1, "subjectId": 1, "yearLevel": 1, "semester": 1 }]\n}\nReturn any HTTP 200 or 201 JSON on success, e.g. { "received": true }.\n\nTIP: Alternatively, call GET /api/integrations/curriculum to pull data instead of waiting for a push.\nIMPORTANT: Use the "id" from programs as programId, and "id" from subjects as subjectId when pushing schedules.`,
                     setCopiedA,
                   )}
                 />
@@ -490,16 +490,16 @@ export default function Dashboard() {
                   code={`GET ${window.location.origin}/api/integrations/curriculum\n\n` +
 `No body required. Returns a clean curriculum snapshot:\n` +
 `{\n` +
-`  "programs": [{ "id": 1, "code": "BSCS", "name": "BS Computer Science", "years": 4, "active": true }],\n` +
-`  "subjects": [{ "id": 1, "code": "CS101", "name": "Programming 1", "units": 3, "lectureHours": 3, "labHours": 0 }],\n` +
-`  "curriculumEntries": [{ "id": 1, "programId": 1, "subjectId": 1, "year": 1, "semester": 1 }]\n` +
+`  "programs": [{ "id": 1, "code": "BSCS", "name": "BS Computer Science", "college": "...", "years": 4 }],\n` +
+`  "subjects": [{ "id": 1, "code": "CS101", "name": "Programming 1" }],\n` +
+`  "curriculumEntries": [{ "id": 1, "programId": 1, "subjectId": 1, "yearLevel": 1, "semester": 1 }]\n` +
 `}\n\n` +
 `IMPORTANT: When pushing schedules back, use the "id" values above as:\n` +
 `  - programId  ← the "id" from the programs list\n` +
 `  - subjectId  ← the "id" from the subjects list`}
                   copied={copiedC}
                   onCopy={() => copyToClipboard(
-                    `GET ${window.location.origin}/api/integrations/curriculum\n\nNo body required. Returns:\n{\n  "programs": [{ "id": 1, "code": "BSCS", "name": "BS Computer Science", "years": 4 }],\n  "subjects": [{ "id": 1, "code": "CS101", "name": "Programming 1", "units": 3 }],\n  "curriculumEntries": [{ "id": 1, "programId": 1, "subjectId": 1, "year": 1, "semester": 1 }]\n}\nIMPORTANT: Use the "id" from programs as programId, and "id" from subjects as subjectId when pushing schedules.`,
+                    `GET ${window.location.origin}/api/integrations/curriculum\n\nNo body required. Returns:\n{\n  "programs": [{ "id": 1, "code": "BSCS", "name": "BS Computer Science", "college": "...", "years": 4 }],\n  "subjects": [{ "id": 1, "code": "CS101", "name": "Programming 1" }],\n  "curriculumEntries": [{ "id": 1, "programId": 1, "subjectId": 1, "yearLevel": 1, "semester": 1 }]\n}\nIMPORTANT: Use the "id" from programs as programId, and "id" from subjects as subjectId when pushing schedules.`,
                     setCopiedC,
                   )}
                 />
