@@ -852,14 +852,23 @@ router.post(
 router.post(
   "/integrations/incoming-exchange-request",
   async (req, res): Promise<void> => {
+    const VALID_REQUEST_TYPES = ["send_curriculum", "pull_schedules", "send_enrollment", "pull_enrollment"];
+    const VALID_SYSTEM_NAMES = ["class_schedule", "enrollment", "curriculum_management", "unknown"];
+
     const body = req.body as Record<string, unknown>;
     const requestType = typeof body.requestType === "string" ? body.requestType : null;
-    const systemName = typeof body.systemName === "string" ? body.systemName : "unknown";
+    const rawSystemName = typeof body.systemName === "string" ? body.systemName : "unknown";
+    const systemName = VALID_SYSTEM_NAMES.includes(rawSystemName) ? rawSystemName : "unknown";
     const callbackUrl = typeof body.callbackUrl === "string" ? body.callbackUrl : null;
     const originRequestId = typeof body.originRequestId === "number" ? body.originRequestId : null;
 
     if (!requestType) {
       res.status(400).json({ error: "requestType is required." });
+      return;
+    }
+
+    if (!VALID_REQUEST_TYPES.includes(requestType)) {
+      res.status(400).json({ error: `requestType must be one of: ${VALID_REQUEST_TYPES.join(", ")}.` });
       return;
     }
 
@@ -954,11 +963,8 @@ router.post(
       return;
     }
 
-    await db.update(dataExchangeRequestsTable)
-      .set({ status: "approved", resolvedAt: new Date() })
-      .where(eq(dataExchangeRequestsTable.id, id));
-
     let transferResult: Record<string, unknown> = {};
+    let transferError: string | null = null;
 
     try {
       if (record.requestType === "send_curriculum") {
@@ -968,6 +974,7 @@ router.post(
           `${record.partnerUrl}/api/curriculum-sync`,
           `${record.partnerUrl}/api/integrations/curriculum-sync`,
         ];
+        let sent = false;
         for (const endpoint of endpointsToTry) {
           try {
             const r = await fetch(endpoint, {
@@ -976,11 +983,18 @@ router.post(
               body: JSON.stringify(payload),
               signal: AbortSignal.timeout(15000),
             });
-            if (r.status !== 404) {
+            if (r.ok) {
               transferResult = { sent: { programs: payload.programs.length, subjects: payload.subjects.length, curriculumEntries: payload.curriculumEntries.length } };
+              sent = true;
+              break;
+            } else if (r.status !== 404) {
+              transferError = `Partner responded with status ${r.status} at ${endpoint}`;
               break;
             }
           } catch { }
+        }
+        if (!sent && !transferError) {
+          transferError = "No reachable curriculum endpoint found on the partner system.";
         }
       } else if (record.requestType === "pull_schedules") {
         const endpointsToTry = [`${record.partnerUrl}/api/schedules`, `${record.partnerUrl}/api/integrations/class-schedule`];
@@ -1007,6 +1021,8 @@ router.post(
                 }));
                 await db.insert(classSchedulesTable).values(rows);
                 transferResult = { imported: rows.length };
+              } else {
+                transferResult = { imported: 0 };
               }
               break;
             }
@@ -1019,6 +1035,7 @@ router.post(
           `${record.partnerUrl}/api/curriculum-sync`,
           `${record.partnerUrl}/api/integrations/curriculum-sync`,
         ];
+        let sent = false;
         for (const endpoint of endpointsToTry) {
           try {
             const r = await fetch(endpoint, {
@@ -1027,11 +1044,18 @@ router.post(
               body: JSON.stringify(payload),
               signal: AbortSignal.timeout(15000),
             });
-            if (r.status !== 404) {
+            if (r.ok) {
               transferResult = { sent: { programs: payload.programs.length, subjects: payload.subjects.length, curriculumEntries: payload.curriculumEntries.length } };
+              sent = true;
+              break;
+            } else if (r.status !== 404) {
+              transferError = `Partner responded with status ${r.status} at ${endpoint}`;
               break;
             }
           } catch { }
+        }
+        if (!sent && !transferError) {
+          transferError = "No reachable curriculum endpoint found on the partner system.";
         }
       } else if (record.requestType === "pull_enrollment") {
         const endpointsToTry = [`${record.partnerUrl}/api/enrollments`, `${record.partnerUrl}/api/integrations/enrollment-data`];
@@ -1064,6 +1088,8 @@ router.post(
                 });
                 await db.insert(enrollmentDataTable).values(rows);
                 transferResult = { imported: rows.length };
+              } else {
+                transferResult = { imported: 0 };
               }
               break;
             }
@@ -1071,18 +1097,31 @@ router.post(
         }
       }
     } catch (err: unknown) {
-      console.warn("[exchange-request] Transfer error after approval:", err instanceof Error ? err.message : String(err));
+      transferError = err instanceof Error ? err.message : String(err);
+      console.warn("[exchange-request] Transfer error after approval:", transferError);
     }
+
+    const finalStatus = transferError ? "rejected" : "approved";
+    const finalMessage = transferError ?? null;
+
+    await db.update(dataExchangeRequestsTable)
+      .set({ status: finalStatus, resolvedAt: new Date(), message: finalMessage })
+      .where(eq(dataExchangeRequestsTable.id, id));
 
     if (record.originRequestId != null) {
       try {
         await fetch(`${record.partnerUrl}/api/integrations/incoming-exchange-request/${record.originRequestId}/status`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: "approved" }),
+          body: JSON.stringify({ status: finalStatus, message: finalMessage }),
           signal: AbortSignal.timeout(5000),
         });
       } catch { }
+    }
+
+    if (transferError) {
+      res.status(502).json({ approved: false, error: transferError, transferResult });
+      return;
     }
 
     res.json({ approved: true, transferResult });
