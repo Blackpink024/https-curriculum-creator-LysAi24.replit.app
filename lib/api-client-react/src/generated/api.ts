@@ -24,10 +24,12 @@ import type {
   CreateUserBody,
   CurriculumEntryWithDetails,
   DashboardSummary,
+  EnrollmentDataEntry,
   ErrorResponse,
   HealthStatus,
   ListClassSchedulesParams,
   ListCurriculumEntriesParams,
+  ListEnrollmentDataParams,
   ListSubjectsParams,
   Program,
   ReceiveClassSchedulesBody,
@@ -2184,4 +2186,147 @@ export const useDeleteClassSchedule = <
   TContext
 > => {
   return useMutation(getDeleteClassScheduleMutationOptions(options));
+};
+
+/**
+ * @summary List received enrollment data entries
+ */
+export const getListEnrollmentDataUrl = (params?: ListEnrollmentDataParams) => {
+  const qs = params
+    ? Object.entries(params)
+        .filter(([, v]) => v !== undefined)
+        .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
+        .join("&")
+    : "";
+  return `/api/integrations/enrollment-data${qs ? `?${qs}` : ""}`;
+};
+
+export const listEnrollmentData = async (
+  params?: ListEnrollmentDataParams,
+  options?: RequestInit,
+): Promise<EnrollmentDataEntry[]> => {
+  return customFetch<EnrollmentDataEntry[]>(getListEnrollmentDataUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListEnrollmentDataQueryKey = (params?: ListEnrollmentDataParams) => {
+  return [`/api/integrations/enrollment-data`, ...(params ? [params] : [])] as const;
+};
+
+export const getListEnrollmentDataQueryOptions = <
+  TData = Awaited<ReturnType<typeof listEnrollmentData>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListEnrollmentDataParams,
+  options?: {
+    query?: UseQueryOptions<Awaited<ReturnType<typeof listEnrollmentData>>, TError, TData>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+  const queryKey = queryOptions?.queryKey ?? getListEnrollmentDataQueryKey(params);
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listEnrollmentData>>> = ({ signal }) =>
+    listEnrollmentData(params, { signal, ...requestOptions });
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listEnrollmentData>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListEnrollmentDataQueryResult = NonNullable<Awaited<ReturnType<typeof listEnrollmentData>>>;
+export type ListEnrollmentDataQueryError = ErrorType<unknown>;
+
+export function useListEnrollmentData<
+  TData = Awaited<ReturnType<typeof listEnrollmentData>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListEnrollmentDataParams,
+  options?: {
+    query?: UseQueryOptions<Awaited<ReturnType<typeof listEnrollmentData>>, TError, TData>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListEnrollmentDataQueryOptions(params, options);
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Delete an enrollment data entry
+ */
+export const getDeleteEnrollmentDataUrl = (id: number) => {
+  return `/api/integrations/enrollment-data/${id}`;
+};
+
+export const deleteEnrollmentData = async (
+  id: number,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteEnrollmentDataUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteEnrollmentDataMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteEnrollmentData>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteEnrollmentData>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  const mutationKey = ["deleteEnrollmentData"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteEnrollmentData>>,
+    { id: number }
+  > = (props) => {
+    const { id } = props ?? {};
+    return deleteEnrollmentData(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteEnrollmentDataMutationResult = NonNullable<Awaited<ReturnType<typeof deleteEnrollmentData>>>;
+export type DeleteEnrollmentDataMutationError = ErrorType<ErrorResponse>;
+
+export const useDeleteEnrollmentData = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteEnrollmentData>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteEnrollmentData>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  return useMutation(getDeleteEnrollmentDataMutationOptions(options));
 };

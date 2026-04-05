@@ -28,10 +28,12 @@ import {
 import {
   useGetDashboardSummary,
   useListClassSchedules,
+  useListEnrollmentData,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 
 const PARTNER_URL_KEY = "cms_partner_class_schedule_url";
+const ENROLLMENT_URL_KEY = "cms_enrollment_system_url";
 
 const modules = [
   {
@@ -145,10 +147,14 @@ export default function Dashboard() {
   const { data: summary } = useGetDashboardSummary();
   const { data: schedules, isLoading: schedulesLoading } =
     useListClassSchedules({});
+  const { data: enrollments = [] } = useListEnrollmentData();
 
   const [partnerUrl, setPartnerUrl] = useState("");
+  const [enrollmentUrl, setEnrollmentUrl] = useState("");
   const [sending, setSending] = useState(false);
   const [pulling, setPulling] = useState(false);
+  const [enrollmentSending, setEnrollmentSending] = useState(false);
+  const [enrollmentPulling, setEnrollmentPulling] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [showSetupGuide, setShowSetupGuide] = useState(false);
   const [copiedA, setCopiedA] = useState(false);
@@ -163,6 +169,13 @@ export default function Dashboard() {
       localStorage.setItem(PARTNER_URL_KEY, saved);
     }
     setPartnerUrl(saved);
+
+    let savedEnr = localStorage.getItem(ENROLLMENT_URL_KEY) ?? "";
+    if (savedEnr && !/^https?:\/\//i.test(savedEnr)) {
+      savedEnr = `https://${savedEnr}`;
+      localStorage.setItem(ENROLLMENT_URL_KEY, savedEnr);
+    }
+    setEnrollmentUrl(savedEnr);
   }, []);
 
   const fetchLastPull = useCallback(async () => {
@@ -272,8 +285,59 @@ export default function Dashboard() {
     }
   };
 
+  const handleEnrollmentSend = async () => {
+    if (!enrollmentUrl || enrollmentSending) return;
+    setEnrollmentSending(true);
+    try {
+      const res = await fetch(`${apiBase}/integrations/push-curriculum-to-enrollment`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ partnerUrl: enrollmentUrl }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        addToast("error", data.error ?? "Failed to send data to Enrollment System.");
+      } else {
+        const { sent } = data as { sent: { programs: number; subjects: number; curriculumEntries: number } };
+        addToast(
+          "success",
+          `Sent ${sent.programs} programs, ${sent.subjects} subjects, and ${sent.curriculumEntries} curriculum entries to Enrollment System.`,
+        );
+      }
+    } catch {
+      addToast("error", "Network error — could not reach the API.");
+    } finally {
+      setEnrollmentSending(false);
+    }
+  };
+
+  const handleEnrollmentPull = async () => {
+    if (!enrollmentUrl || enrollmentPulling) return;
+    setEnrollmentPulling(true);
+    try {
+      const res = await fetch(`${apiBase}/integrations/pull-enrollment-data`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ partnerUrl: enrollmentUrl }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        addToast("error", data.error ?? "Failed to pull enrollment data from Enrollment System.");
+      } else {
+        const { imported } = data as { imported: number };
+        addToast("success", `Pulled ${imported} enrollment record(s) from Enrollment System.`);
+        await queryClient.invalidateQueries({ queryKey: ["/api/integrations/enrollment-data"] });
+      }
+    } catch {
+      addToast("error", "Network error — could not reach the API.");
+    } finally {
+      setEnrollmentPulling(false);
+    }
+  };
+
   const sortedSchedules = schedules ? [...schedules].sort(sortByDay) : [];
   const hasPartnerUrl = Boolean(partnerUrl);
+  const hasEnrollmentUrl = Boolean(enrollmentUrl);
 
   return (
     <div className="max-w-5xl mx-auto">
@@ -533,6 +597,90 @@ export default function Dashboard() {
                 />
               </div>
             )}
+          </div>
+        </div>
+      </div>
+
+      {/* Enrollment System card */}
+      <div className="mb-6">
+        <div className="bg-white border border-gray-200 rounded-lg p-5">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 mb-1">
+                <ExternalLink size={14} className="text-green-500 flex-shrink-0" />
+                <h3 className="text-sm font-semibold text-gray-900">Enrollment System</h3>
+                {hasEnrollmentUrl ? (
+                  <span className="text-[10px] bg-green-50 text-green-700 border border-green-200 px-1.5 py-0.5 rounded-full">
+                    Connected
+                  </span>
+                ) : (
+                  <span className="text-[10px] bg-amber-50 text-amber-700 border border-amber-200 px-1.5 py-0.5 rounded-full">
+                    URL not set
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-gray-500 mb-2">
+                Manages student enrollment counts and section assignments across programs.
+              </p>
+              {hasEnrollmentUrl ? (
+                <p className="text-[11px] text-gray-400 font-mono truncate">{enrollmentUrl}</p>
+              ) : (
+                <p className="text-[11px] text-amber-600 italic">
+                  Go to Settings → Connected Systems to configure the Enrollment System URL.
+                </p>
+              )}
+              {enrollments.length > 0 && (
+                <p className="text-[11px] text-blue-500 mt-1">
+                  {enrollments.length} enrollment record{enrollments.length === 1 ? "" : "s"} stored
+                </p>
+              )}
+            </div>
+            <div className="flex flex-col gap-2 flex-shrink-0">
+              {hasEnrollmentUrl && (
+                <a
+                  href={enrollmentUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-1.5 bg-gray-100 text-gray-700 text-xs font-medium rounded-lg hover:bg-gray-200 transition-colors text-center"
+                >
+                  Open ↗
+                </a>
+              )}
+              <button
+                onClick={handleEnrollmentSend}
+                disabled={!hasEnrollmentUrl || enrollmentSending}
+                title={!hasEnrollmentUrl ? "Configure the Enrollment System URL in Settings first" : "Push programs, subjects and curriculum to the Enrollment System"}
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                  hasEnrollmentUrl && !enrollmentSending
+                    ? "bg-blue-600 text-white hover:bg-blue-700"
+                    : "bg-gray-100 text-gray-400 cursor-not-allowed"
+                }`}
+              >
+                {enrollmentSending ? (
+                  <Loader2 size={12} className="animate-spin" />
+                ) : (
+                  <Send size={12} />
+                )}
+                {enrollmentSending ? "Sending…" : "Send Curriculum Data →"}
+              </button>
+              <button
+                onClick={handleEnrollmentPull}
+                disabled={!hasEnrollmentUrl || enrollmentPulling}
+                title={!hasEnrollmentUrl ? "Configure the Enrollment System URL in Settings first" : "Pull enrollment data from the Enrollment System"}
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                  hasEnrollmentUrl && !enrollmentPulling
+                    ? "bg-green-600 text-white hover:bg-green-700"
+                    : "bg-gray-100 text-gray-400 cursor-not-allowed"
+                }`}
+              >
+                {enrollmentPulling ? (
+                  <Loader2 size={12} className="animate-spin" />
+                ) : (
+                  <Download size={12} />
+                )}
+                {enrollmentPulling ? "Pulling…" : "← Pull Enrollment Data"}
+              </button>
+            </div>
           </div>
         </div>
       </div>

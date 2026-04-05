@@ -3,6 +3,7 @@ import { eq, and, desc } from "drizzle-orm";
 import {
   db,
   classSchedulesTable,
+  enrollmentDataTable,
   programsTable,
   subjectsTable,
   curriculumEntriesTable,
@@ -13,6 +14,10 @@ import {
   ListClassSchedulesResponse,
   ReceiveClassSchedulesBody,
   DeleteClassScheduleParams,
+  ListEnrollmentDataQueryParams,
+  ListEnrollmentDataResponse,
+  ReceiveEnrollmentDataBody,
+  DeleteEnrollmentDataParams,
 } from "@workspace/api-zod";
 
 const router: IRouter = Router();
@@ -468,6 +473,278 @@ router.post(
     res.json({
       imported: rows.length,
       message: `${rows.length} schedule(s) pulled and stored from partner system.`,
+    });
+  },
+);
+
+router.get(
+  "/integrations/enrollment-data",
+  async (req, res): Promise<void> => {
+    const parsed = ListEnrollmentDataQueryParams.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+
+    const conditions = [];
+    if (parsed.data.programId !== undefined) {
+      conditions.push(eq(enrollmentDataTable.programId, parsed.data.programId));
+    }
+    if (parsed.data.subjectId !== undefined) {
+      conditions.push(eq(enrollmentDataTable.subjectId, parsed.data.subjectId));
+    }
+    if (parsed.data.academicYear !== undefined) {
+      conditions.push(eq(enrollmentDataTable.academicYear, parsed.data.academicYear));
+    }
+
+    const baseQuery = db
+      .select({
+        id: enrollmentDataTable.id,
+        subjectId: enrollmentDataTable.subjectId,
+        programId: enrollmentDataTable.programId,
+        section: enrollmentDataTable.section,
+        studentCount: enrollmentDataTable.studentCount,
+        academicYear: enrollmentDataTable.academicYear,
+        semester: enrollmentDataTable.semester,
+        receivedAt: enrollmentDataTable.receivedAt,
+        subjectName: subjectsTable.name,
+        programName: programsTable.name,
+      })
+      .from(enrollmentDataTable)
+      .leftJoin(subjectsTable, eq(enrollmentDataTable.subjectId, subjectsTable.id))
+      .leftJoin(programsTable, eq(enrollmentDataTable.programId, programsTable.id));
+
+    const entries =
+      conditions.length > 0
+        ? await baseQuery.where(and(...conditions)).orderBy(enrollmentDataTable.receivedAt)
+        : await baseQuery.orderBy(enrollmentDataTable.receivedAt);
+
+    res.json(ListEnrollmentDataResponse.parse(entries));
+  },
+);
+
+router.post(
+  "/integrations/enrollment-data",
+  async (req, res): Promise<void> => {
+    const parsed = ReceiveEnrollmentDataBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+
+    if (parsed.data.enrollments.length === 0) {
+      res.status(400).json({ error: "enrollments array must contain at least one entry" });
+      return;
+    }
+
+    const [existingSubjects, existingPrograms] = await Promise.all([
+      db.select({ id: subjectsTable.id }).from(subjectsTable),
+      db.select({ id: programsTable.id }).from(programsTable),
+    ]);
+    const validSubjectIds = new Set(existingSubjects.map((s) => s.id));
+    const validProgramIds = new Set(existingPrograms.map((p) => p.id));
+
+    const rows = parsed.data.enrollments.map((e) => ({
+      subjectId: e.subjectId != null && validSubjectIds.has(e.subjectId) ? e.subjectId : null,
+      programId: e.programId != null && validProgramIds.has(e.programId) ? e.programId : null,
+      section: e.section ?? null,
+      studentCount: e.studentCount ?? null,
+      academicYear: e.academicYear ?? null,
+      semester: e.semester ?? null,
+    }));
+
+    try {
+      await db.insert(enrollmentDataTable).values(rows);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(422).json({ error: `Failed to store enrollment data: ${msg}` });
+      return;
+    }
+
+    res.status(201).json({
+      received: rows.length,
+      message: `${rows.length} enrollment entry(ies) received and stored.`,
+    });
+  },
+);
+
+router.delete(
+  "/integrations/enrollment-data/:id",
+  async (req, res): Promise<void> => {
+    const params = DeleteEnrollmentDataParams.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+
+    const [deleted] = await db
+      .delete(enrollmentDataTable)
+      .where(eq(enrollmentDataTable.id, params.data.id))
+      .returning();
+
+    if (!deleted) {
+      res.status(404).json({ error: "Enrollment entry not found" });
+      return;
+    }
+
+    res.sendStatus(204);
+  },
+);
+
+router.post(
+  "/integrations/push-curriculum-to-enrollment",
+  async (req, res): Promise<void> => {
+    const parsed = validatePartnerUrl(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.reason });
+      return;
+    }
+
+    const { partnerUrl } = parsed;
+    const payload = await buildCurriculumPayload();
+    const payloadJson = JSON.stringify(payload);
+
+    const endpointsToTry = [
+      `${partnerUrl}/api/integrations/curriculum`,
+      `${partnerUrl}/api/curriculum-sync`,
+      `${partnerUrl}/api/integrations/curriculum-sync`,
+    ];
+
+    let response: Response | null = null;
+    let networkError = "";
+    let gotAnyHttpResponse = false;
+    const triedPaths: string[] = [];
+    for (const endpoint of endpointsToTry) {
+      triedPaths.push(endpoint);
+      try {
+        const r = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: payloadJson,
+          signal: AbortSignal.timeout(15000),
+        });
+        gotAnyHttpResponse = true;
+        if (r.status !== 404) {
+          response = r;
+          break;
+        }
+      } catch (err: unknown) {
+        if (!gotAnyHttpResponse) {
+          networkError = err instanceof Error ? err.message : String(err);
+        }
+      }
+    }
+
+    if (!response) {
+      const endpointNotFound = `Partner system has no curriculum receive endpoint. Tried: ${triedPaths.join(", ")}. Ask the Enrollment System team to add POST /api/integrations/curriculum.`;
+      res.status(502).json({
+        error: gotAnyHttpResponse || !networkError ? endpointNotFound : `Could not reach partner system: ${networkError}`,
+      });
+      return;
+    }
+
+    const text = await response.text();
+    let data: unknown;
+    try { data = JSON.parse(text); } catch { data = text; }
+
+    if (!response.ok) {
+      res.status(502).json({ error: `Partner system responded with ${response.status}`, detail: data });
+      return;
+    }
+
+    res.json({
+      sent: {
+        programs: payload.programs.length,
+        subjects: payload.subjects.length,
+        curriculumEntries: payload.curriculumEntries.length,
+      },
+      partnerResponse: data,
+    });
+  },
+);
+
+router.post(
+  "/integrations/pull-enrollment-data",
+  async (req, res): Promise<void> => {
+    const parsed = validatePartnerUrl(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.reason });
+      return;
+    }
+
+    const { partnerUrl } = parsed;
+
+    const endpointsToTry = [
+      `${partnerUrl}/api/enrollments`,
+      `${partnerUrl}/api/integrations/enrollment-data`,
+    ];
+
+    let response: Response | null = null;
+    let lastError = "";
+    for (const endpoint of endpointsToTry) {
+      try {
+        const r = await fetch(endpoint, { signal: AbortSignal.timeout(15000) });
+        if (r.status !== 404) {
+          response = r;
+          break;
+        }
+      } catch (err: unknown) {
+        lastError = err instanceof Error ? err.message : String(err);
+      }
+    }
+
+    if (!response) {
+      res.status(502).json({ error: `Could not reach partner system: ${lastError}` });
+      return;
+    }
+
+    if (!response.ok) {
+      res.status(502).json({ error: `Partner system responded with ${response.status}` });
+      return;
+    }
+
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      res.status(502).json({ error: "Partner system returned invalid JSON." });
+      return;
+    }
+
+    let enrollments: Array<Record<string, unknown>>;
+    if (Array.isArray(body)) {
+      enrollments = body as Array<Record<string, unknown>>;
+    } else if (
+      body !== null &&
+      typeof body === "object" &&
+      "enrollments" in body &&
+      Array.isArray((body as Record<string, unknown>).enrollments)
+    ) {
+      enrollments = (body as { enrollments: Array<Record<string, unknown>> }).enrollments;
+    } else {
+      res.status(502).json({ error: "Partner system did not return a recognised enrollment format." });
+      return;
+    }
+
+    if (enrollments.length === 0) {
+      res.json({ imported: 0, message: "No enrollment data found on partner system." });
+      return;
+    }
+
+    const rows = enrollments.map((e) => ({
+      subjectId: typeof e.subjectId === "number" ? e.subjectId : null,
+      programId: typeof e.programId === "number" ? e.programId : null,
+      section: typeof e.section === "string" ? e.section : null,
+      studentCount: typeof e.studentCount === "number" ? e.studentCount : null,
+      academicYear: typeof e.academicYear === "string" ? e.academicYear : null,
+      semester: typeof e.semester === "number" ? e.semester : null,
+    }));
+
+    await db.insert(enrollmentDataTable).values(rows);
+
+    res.json({
+      imported: rows.length,
+      message: `${rows.length} enrollment record(s) pulled and stored.`,
     });
   },
 );

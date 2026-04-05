@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { Settings as SettingsIcon, Info, Copy, Check, Plug, Save, Link2 } from "lucide-react";
 
 const PARTNER_URL_KEY = "cms_partner_class_schedule_url";
+const ENROLLMENT_URL_KEY = "cms_enrollment_system_url";
 
 const API_ENDPOINTS = [
   { method: "GET", path: "/api/programs", desc: "List all academic programs" },
@@ -28,17 +29,42 @@ const API_ENDPOINTS = [
   {
     method: "POST",
     path: "/api/integrations/push-curriculum",
-    desc: "Push our programs/subjects/curriculum to the partner system",
+    desc: "Push our programs/subjects/curriculum to the Class Schedule system",
   },
   {
     method: "POST",
     path: "/api/integrations/pull-schedules",
-    desc: "Pull schedule data from the partner system into our dashboard",
+    desc: "Pull schedule data from the Class Schedule system",
   },
   {
     method: "DELETE",
     path: "/api/integrations/class-schedule/:id",
     desc: "Remove a class schedule entry by ID",
+  },
+  {
+    method: "GET",
+    path: "/api/integrations/enrollment-data",
+    desc: "List received enrollment entries (optional ?programId=&subjectId=&academicYear=)",
+  },
+  {
+    method: "POST",
+    path: "/api/integrations/enrollment-data",
+    desc: "Receive enrollment data from Enrollment System",
+  },
+  {
+    method: "POST",
+    path: "/api/integrations/push-curriculum-to-enrollment",
+    desc: "Push our programs/subjects/curriculum to the Enrollment system",
+  },
+  {
+    method: "POST",
+    path: "/api/integrations/pull-enrollment-data",
+    desc: "Pull enrollment data from the Enrollment system",
+  },
+  {
+    method: "DELETE",
+    path: "/api/integrations/enrollment-data/:id",
+    desc: "Remove an enrollment entry by ID",
   },
 ];
 
@@ -59,6 +85,10 @@ export default function Settings() {
   const [partnerUrlInput, setPartnerUrlInput] = useState("");
   const [savedPartner, setSavedPartner] = useState(false);
   const [partnerUrlError, setPartnerUrlError] = useState("");
+  const [enrollmentUrl, setEnrollmentUrl] = useState("");
+  const [enrollmentUrlInput, setEnrollmentUrlInput] = useState("");
+  const [savedEnrollment, setSavedEnrollment] = useState(false);
+  const [enrollmentUrlError, setEnrollmentUrlError] = useState("");
 
   useEffect(() => {
     let saved = localStorage.getItem(PARTNER_URL_KEY) ?? "";
@@ -68,6 +98,14 @@ export default function Settings() {
     }
     setPartnerUrl(saved);
     setPartnerUrlInput(saved);
+
+    let savedEnr = localStorage.getItem(ENROLLMENT_URL_KEY) ?? "";
+    if (savedEnr && !/^https?:\/\//i.test(savedEnr)) {
+      savedEnr = `https://${savedEnr}`;
+      localStorage.setItem(ENROLLMENT_URL_KEY, savedEnr);
+    }
+    setEnrollmentUrl(savedEnr);
+    setEnrollmentUrlInput(savedEnr);
   }, []);
 
   const apiBase = getApiBaseUrl();
@@ -130,6 +168,37 @@ export default function Settings() {
     setPartnerUrl(raw);
     setSavedPartner(true);
     setTimeout(() => setSavedPartner(false), 2500);
+  };
+
+  const saveEnrollmentUrl = () => {
+    setEnrollmentUrlError("");
+    let raw = enrollmentUrlInput.trim().replace(/\/$/, "");
+    if (!raw) {
+      localStorage.removeItem(ENROLLMENT_URL_KEY);
+      setEnrollmentUrl("");
+      setEnrollmentUrlInput("");
+      setSavedEnrollment(true);
+      setTimeout(() => setSavedEnrollment(false), 2500);
+      return;
+    }
+    if (!/^https?:\/\//i.test(raw)) {
+      raw = `https://${raw}`;
+      setEnrollmentUrlInput(raw);
+    }
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol !== "https:") {
+        setEnrollmentUrlError("URL must start with https://");
+        return;
+      }
+    } catch {
+      setEnrollmentUrlError("Please enter a valid URL (e.g. https://your-app.replit.app)");
+      return;
+    }
+    localStorage.setItem(ENROLLMENT_URL_KEY, raw);
+    setEnrollmentUrl(raw);
+    setSavedEnrollment(true);
+    setTimeout(() => setSavedEnrollment(false), 2500);
   };
 
   return (
@@ -199,7 +268,7 @@ export default function Settings() {
           </div>
         </div>
 
-        <div className="border border-gray-100 rounded-lg p-4">
+        <div className="border border-gray-100 rounded-lg p-4 mb-3">
           <p className="text-sm font-medium text-gray-800 mb-1">Class Schedule System URL</p>
           <p className="text-xs text-gray-500 mb-3">
             Enter the base URL of the Class Schedule System. Used by the "Send Curriculum Data" and "Pull Schedules" buttons on the Dashboard.
@@ -246,6 +315,57 @@ export default function Settings() {
           ) : (
             <p className="text-[11px] text-amber-600 mt-2">
               No URL configured — Send and Pull buttons on the Dashboard will be disabled until you save a URL here.
+            </p>
+          )}
+        </div>
+
+        <div className="border border-gray-100 rounded-lg p-4">
+          <p className="text-sm font-medium text-gray-800 mb-1">Enrollment System URL</p>
+          <p className="text-xs text-gray-500 mb-3">
+            Enter the base URL of the Enrollment System. Used by the "Send Curriculum Data" and "Pull Enrollment Data" buttons on the Dashboard.
+            Must use <code className="font-mono">https://</code> — local or private network addresses are not supported.
+          </p>
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={enrollmentUrlInput}
+              onChange={(e) => { setEnrollmentUrlInput(e.target.value); setEnrollmentUrlError(""); }}
+              onKeyDown={(e) => e.key === "Enter" && saveEnrollmentUrl()}
+              placeholder="https://enrollment-system.replit.app"
+              className={`flex-1 text-sm border rounded-lg px-3 py-2 font-mono text-gray-800 placeholder-gray-300 focus:outline-none focus:ring-2 focus:border-transparent ${
+                enrollmentUrlError
+                  ? "border-red-400 focus:ring-red-400"
+                  : "border-gray-200 focus:ring-blue-500"
+              }`}
+            />
+            <button
+              onClick={saveEnrollmentUrl}
+              className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-xs font-medium rounded-lg hover:bg-blue-700 transition-colors flex-shrink-0"
+            >
+              {savedEnrollment ? (
+                <>
+                  <Check size={13} />
+                  Saved
+                </>
+              ) : (
+                <>
+                  <Save size={13} />
+                  Save
+                </>
+              )}
+            </button>
+          </div>
+          {enrollmentUrlError && (
+            <p className="text-xs text-red-500 mt-1.5">{enrollmentUrlError}</p>
+          )}
+          {enrollmentUrl ? (
+            <p className="text-[11px] text-green-600 mt-2 flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-green-500 inline-block" />
+              Active: <span className="font-mono ml-1">{enrollmentUrl}</span>
+            </p>
+          ) : (
+            <p className="text-[11px] text-amber-600 mt-2">
+              No URL configured — Enrollment System Send and Pull buttons on the Dashboard will be disabled until you save a URL here.
             </p>
           )}
         </div>

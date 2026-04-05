@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Layout from "@/components/Layout";
 import Dashboard from "@/pages/Dashboard";
 import Schedules from "@/pages/Schedules";
+import Enrollments from "@/pages/Enrollments";
 import CurriculumManager from "@/pages/CurriculumManager";
 import Subjects from "@/pages/Subjects";
 import Programs from "@/pages/Programs";
@@ -26,6 +27,7 @@ function Router() {
       <Switch>
         <Route path="/" component={Dashboard} />
         <Route path="/schedules" component={Schedules} />
+        <Route path="/enrollments" component={Enrollments} />
         <Route path="/curriculum" component={CurriculumManager} />
         <Route path="/subjects" component={Subjects} />
         <Route path="/programs" component={Programs} />

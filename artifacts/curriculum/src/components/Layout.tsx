@@ -9,12 +9,14 @@ import {
   BarChart3,
   Settings,
   CalendarDays,
+  ClipboardList,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const navItems = [
   { label: "Dashboard", icon: LayoutDashboard, href: "/" },
   { label: "Schedules", icon: CalendarDays, href: "/schedules" },
+  { label: "Enrollments", icon: ClipboardList, href: "/enrollments" },
   { label: "Curriculum", icon: BookOpen, href: "/curriculum" },
   { label: "Subjects", icon: BookCopy, href: "/subjects" },
   { label: "Programs", icon: GraduationCap, href: "/programs" },

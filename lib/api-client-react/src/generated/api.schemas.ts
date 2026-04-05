@@ -219,3 +219,54 @@ export type ListClassSchedulesParams = {
   programId?: number;
   subjectId?: number;
 };
+
+export interface EnrollmentDataEntry {
+  id: number;
+  /** @nullable */
+  subjectId: number | null;
+  /** @nullable */
+  programId: number | null;
+  /** @nullable */
+  section: string | null;
+  /** @nullable */
+  studentCount: number | null;
+  /** @nullable */
+  academicYear: string | null;
+  /** @nullable */
+  semester: number | null;
+  receivedAt: string;
+  /** @nullable */
+  subjectName?: string | null;
+  /** @nullable */
+  programName?: string | null;
+}
+
+export interface EnrollmentDataInput {
+  /** @nullable */
+  subjectId?: number | null;
+  /** @nullable */
+  programId?: number | null;
+  /** @nullable */
+  section?: string | null;
+  /** @nullable */
+  studentCount?: number | null;
+  /** @nullable */
+  academicYear?: string | null;
+  /** @nullable */
+  semester?: number | null;
+}
+
+export interface ReceiveEnrollmentDataBody {
+  enrollments: EnrollmentDataInput[];
+}
+
+export interface ReceiveEnrollmentDataResponse {
+  received: number;
+  message: string;
+}
+
+export type ListEnrollmentDataParams = {
+  programId?: number;
+  subjectId?: number;
+  academicYear?: string;
+};

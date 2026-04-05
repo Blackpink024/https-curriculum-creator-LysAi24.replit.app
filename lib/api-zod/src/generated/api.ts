@@ -465,3 +465,50 @@ export const ReceiveClassSchedulesBody = zod.object({
 export const DeleteClassScheduleParams = zod.object({
   id: zod.coerce.number(),
 });
+
+/**
+ * @summary List received enrollment data entries
+ */
+export const ListEnrollmentDataQueryParams = zod.object({
+  programId: zod.coerce.number().optional(),
+  subjectId: zod.coerce.number().optional(),
+  academicYear: zod.coerce.string().optional(),
+});
+
+export const ListEnrollmentDataResponseItem = zod.object({
+  id: zod.number(),
+  subjectId: zod.number().nullable(),
+  programId: zod.number().nullable(),
+  section: zod.string().nullable(),
+  studentCount: zod.number().nullable(),
+  academicYear: zod.string().nullable(),
+  semester: zod.number().nullable(),
+  receivedAt: zod.coerce.date(),
+  subjectName: zod.string().nullable().optional(),
+  programName: zod.string().nullable().optional(),
+});
+export const ListEnrollmentDataResponse = zod.array(ListEnrollmentDataResponseItem);
+
+/**
+ * Accepts enrollment data from the Enrollment System.
+ * @summary Receive enrollment data from Enrollment System
+ */
+export const ReceiveEnrollmentDataBody = zod.object({
+  enrollments: zod.array(
+    zod.object({
+      subjectId: zod.number().nullish(),
+      programId: zod.number().nullish(),
+      section: zod.string().nullish(),
+      studentCount: zod.number().nullish(),
+      academicYear: zod.string().nullish(),
+      semester: zod.number().nullish(),
+    }),
+  ),
+});
+
+/**
+ * @summary Delete an enrollment data entry
+ */
+export const DeleteEnrollmentDataParams = zod.object({
+  id: zod.coerce.number(),
+});
