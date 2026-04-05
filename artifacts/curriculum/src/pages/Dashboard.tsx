@@ -97,7 +97,7 @@ function sortByDay(a: { dayOfWeek: string }, b: { dayOfWeek: string }) {
   );
 }
 
-type ToastType = "success" | "error" | "info";
+type ToastType = "success" | "error" | "info" | "warning";
 
 interface Toast {
   id: number;
@@ -311,11 +311,15 @@ export default function Dashboard() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ partnerUrl: url, systemName, requestType }),
       });
-      const data = await res.json();
+      const data = await res.json() as { error?: string; notificationWarning?: boolean; message?: string };
       if (!res.ok) {
         addToast("error", data.error ?? "Failed to send request.");
       } else {
-        addToast("success", `Request sent to partner system — waiting for their approval.`);
+        if (data.notificationWarning) {
+          addToast("warning", "Request created, but the partner system could not be notified automatically — they haven't implemented the handshake endpoint yet. Your request is saved as pending.");
+        } else {
+          addToast("success", "Request sent to partner system — waiting for their approval.");
+        }
         await fetchExchangeRequests();
       }
     } catch {
@@ -389,6 +393,8 @@ export default function Dashboard() {
                 ? "bg-white border-green-200 text-green-800"
                 : t.type === "error"
                 ? "bg-white border-red-200 text-red-800"
+                : t.type === "warning"
+                ? "bg-white border-amber-200 text-amber-800"
                 : "bg-white border-blue-200 text-blue-800"
             }`}
           >
@@ -396,6 +402,8 @@ export default function Dashboard() {
               <CheckCircle size={16} className="text-green-500 flex-shrink-0 mt-0.5" />
             ) : t.type === "error" ? (
               <XCircle size={16} className="text-red-500 flex-shrink-0 mt-0.5" />
+            ) : t.type === "warning" ? (
+              <AlertCircle size={16} className="text-amber-500 flex-shrink-0 mt-0.5" />
             ) : (
               <AlertCircle size={16} className="text-blue-500 flex-shrink-0 mt-0.5" />
             )}
@@ -530,7 +538,9 @@ export default function Dashboard() {
                         </div>
                       )}
                       {r.direction === "outgoing" && r.status === "pending" && (
-                        <span className="text-[10px] text-gray-400 italic">Awaiting partner approval…</span>
+                        r.message?.startsWith("Notification not delivered")
+                          ? <span className="text-[10px] text-amber-600 italic">⚠ Partner not notified — awaiting manual approval</span>
+                          : <span className="text-[10px] text-gray-400 italic">Awaiting partner approval…</span>
                       )}
                       {r.status !== "pending" && (
                         <span className="text-[10px] text-gray-300">—</span>

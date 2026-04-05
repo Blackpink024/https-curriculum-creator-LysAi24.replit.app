@@ -998,10 +998,16 @@ router.post(
     }
 
     if (!partnerNotified) {
+      const notificationNote = `Notification not delivered: ${partnerError ?? "unknown error"}. Partner must implement POST /api/integrations/incoming-exchange-request to receive requests.`;
       await db.update(dataExchangeRequestsTable)
-        .set({ status: "rejected", resolvedAt: new Date(), message: `Could not reach partner: ${partnerError ?? "unknown error"}` })
+        .set({ message: notificationNote })
         .where(eq(dataExchangeRequestsTable.id, record.id));
-      res.status(502).json({ error: `Could not notify partner system. ${partnerError ?? "Network error."}` });
+      res.status(201).json({
+        id: record.id,
+        status: "pending",
+        notificationWarning: true,
+        message: "Request created but partner could not be notified automatically. Share the request details with the partner system admin so they can approve it manually.",
+      });
       return;
     }
 
