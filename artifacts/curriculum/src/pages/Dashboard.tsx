@@ -703,7 +703,7 @@ export default function Dashboard() {
                 ) : (
                   <Download size={12} />
                 )}
-                {enrollmentPulling ? "Pulling…" : "← Pull Enrollment Data"}
+                {enrollmentPulling ? "Pulling…" : "← Pull Enrollments"}
               </button>
             </div>
           </div>

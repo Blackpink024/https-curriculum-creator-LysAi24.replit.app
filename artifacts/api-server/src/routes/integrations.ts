@@ -731,14 +731,25 @@ router.post(
       return;
     }
 
-    const rows = enrollments.map((e) => ({
-      subjectId: typeof e.subjectId === "number" ? e.subjectId : null,
-      programId: typeof e.programId === "number" ? e.programId : null,
-      section: typeof e.section === "string" ? e.section : null,
-      studentCount: typeof e.studentCount === "number" ? e.studentCount : null,
-      academicYear: typeof e.academicYear === "string" ? e.academicYear : null,
-      semester: typeof e.semester === "number" ? e.semester : null,
-    }));
+    const [existingSubjects, existingPrograms] = await Promise.all([
+      db.select({ id: subjectsTable.id }).from(subjectsTable),
+      db.select({ id: programsTable.id }).from(programsTable),
+    ]);
+    const validSubjectIds = new Set(existingSubjects.map((s) => s.id));
+    const validProgramIds = new Set(existingPrograms.map((p) => p.id));
+
+    const rows = enrollments.map((e) => {
+      const rawSubjectId = typeof e.subjectId === "number" ? e.subjectId : null;
+      const rawProgramId = typeof e.programId === "number" ? e.programId : null;
+      return {
+        subjectId: rawSubjectId != null && validSubjectIds.has(rawSubjectId) ? rawSubjectId : null,
+        programId: rawProgramId != null && validProgramIds.has(rawProgramId) ? rawProgramId : null,
+        section: typeof e.section === "string" ? e.section : null,
+        studentCount: typeof e.studentCount === "number" ? e.studentCount : null,
+        academicYear: typeof e.academicYear === "string" ? e.academicYear : null,
+        semester: typeof e.semester === "number" ? e.semester : null,
+      };
+    });
 
     await db.insert(enrollmentDataTable).values(rows);
 
