@@ -1,3 +1,4 @@
+import { useState, useEffect, useCallback } from "react";
 import { Link } from "wouter";
 import {
   BookOpen,
@@ -6,11 +7,9 @@ import {
   Library,
   Users,
   BarChart3,
-  Info,
-  Settings2,
+  Bell,
   ArrowLeftRight,
 } from "lucide-react";
-import { useGetDashboardSummary } from "@workspace/api-client-react";
 
 const modules = [
   {
@@ -51,8 +50,31 @@ const modules = [
   },
 ];
 
+interface ExchangeRequest {
+  id: number;
+  direction: "incoming" | "outgoing";
+  status: "pending" | "approved" | "rejected";
+}
+
 export default function Dashboard() {
-  const { data: summary } = useGetDashboardSummary();
+  const [pendingCount, setPendingCount] = useState(0);
+
+  const fetchPendingCount = useCallback(async () => {
+    try {
+      const res = await fetch(`${window.location.origin}/api/integrations/exchange-requests`);
+      if (!res.ok) return;
+      const data = await res.json() as ExchangeRequest[];
+      const count = data.filter((r) => r.direction === "incoming" && r.status === "pending").length;
+      setPendingCount(count);
+    } catch {
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchPendingCount();
+    const interval = setInterval(fetchPendingCount, 30000);
+    return () => clearInterval(interval);
+  }, [fetchPendingCount]);
 
   return (
     <div className="max-w-5xl mx-auto">
@@ -93,42 +115,21 @@ export default function Dashboard() {
         })}
       </div>
 
-      {/* Partner Integrations shortcut */}
-      <Link href="/integrations">
-        <div className="bg-white border border-gray-200 rounded-lg p-4 mb-6 flex items-center gap-3 hover:shadow-md transition-shadow cursor-pointer group">
-          <div className="w-9 h-9 rounded-lg bg-blue-50 flex items-center justify-center flex-shrink-0 group-hover:bg-blue-100 transition-colors">
-            <ArrowLeftRight size={16} className="text-blue-600" />
+      {/* Pending integrations alert — shown only when there are incoming requests awaiting approval */}
+      {pendingCount > 0 && (
+        <Link href="/integrations">
+          <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 flex items-center gap-3 hover:bg-amber-100 transition-colors cursor-pointer">
+            <Bell size={15} className="text-amber-500 flex-shrink-0" />
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-semibold text-amber-800">
+                {pendingCount} incoming integration request{pendingCount === 1 ? "" : "s"} awaiting approval
+              </p>
+              <p className="text-xs text-amber-600">Go to Integrations to review and approve or reject.</p>
+            </div>
+            <ArrowLeftRight size={14} className="text-amber-500 flex-shrink-0" />
           </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold text-gray-800">Partner System Integrations</p>
-            <p className="text-xs text-gray-500">
-              Manage data exchange requests with Class Schedule and Enrollment systems.
-            </p>
-          </div>
-          <span className="text-[11px] text-blue-600 font-medium flex-shrink-0 group-hover:underline">
-            Open →
-          </span>
-        </div>
-      </Link>
-
-      {/* System status banner */}
-      <div
-        className="rounded-lg px-5 py-4 flex items-center justify-between"
-        style={{ backgroundColor: "#1d4ed8" }}
-      >
-        <div className="flex items-center gap-3">
-          <Info size={18} className="text-blue-200 flex-shrink-0" />
-          <div>
-            <p className="text-white font-semibold text-sm">System Active</p>
-            <p className="text-blue-200 text-xs">
-              {summary?.programCount ?? 0} programs ·{" "}
-              {summary?.subjectCount ?? 0} subjects ·{" "}
-              {summary?.curriculumEntryCount ?? 0} curriculum entries configured.
-            </p>
-          </div>
-        </div>
-        <Settings2 size={18} className="text-blue-300" />
-      </div>
+        </Link>
+      )}
     </div>
   );
 }
