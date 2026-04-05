@@ -24,6 +24,12 @@ import {
   Copy,
   Check,
   Clock,
+  Bell,
+  ThumbsUp,
+  ThumbsDown,
+  ArrowRight,
+  ArrowLeft,
+  RefreshCw,
 } from "lucide-react";
 import {
   useGetDashboardSummary,
@@ -99,6 +105,37 @@ interface Toast {
   message: string;
 }
 
+interface ExchangeRequest {
+  id: number;
+  systemName: string;
+  direction: "incoming" | "outgoing";
+  requestType: string;
+  partnerUrl: string;
+  status: "pending" | "approved" | "rejected";
+  requestedAt: string;
+  resolvedAt: string | null;
+  message: string | null;
+}
+
+function requestTypeLabel(requestType: string): string {
+  switch (requestType) {
+    case "send_curriculum": return "Send Curriculum Data";
+    case "pull_schedules": return "Pull Schedule Data";
+    case "send_enrollment": return "Send Curriculum to Enrollment";
+    case "pull_enrollment": return "Pull Enrollment Data";
+    default: return requestType;
+  }
+}
+
+function systemLabel(systemName: string): string {
+  switch (systemName) {
+    case "class_schedule": return "Class Schedule System";
+    case "enrollment": return "Enrollment System";
+    case "curriculum_management": return "Curriculum Management";
+    default: return systemName;
+  }
+}
+
 let toastCounter = 0;
 
 function formatRelativeTime(date: Date): string {
@@ -166,6 +203,10 @@ export default function Dashboard() {
   const [copiedEnrC, setCopiedEnrC] = useState(false);
   const [lastPartnerPull, setLastPartnerPull] = useState<Date | null>(null);
   const [lastEnrollmentPull, setLastEnrollmentPull] = useState<Date | null>(null);
+  const [exchangeRequests, setExchangeRequests] = useState<ExchangeRequest[]>([]);
+  const [requestingAction, setRequestingAction] = useState<string | null>(null);
+  const [approvingId, setApprovingId] = useState<number | null>(null);
+  const [rejectingId, setRejectingId] = useState<number | null>(null);
 
   useEffect(() => {
     let saved = localStorage.getItem(PARTNER_URL_KEY) ?? "";
@@ -216,6 +257,22 @@ export default function Dashboard() {
     const interval = setInterval(fetchLastPull, 60000);
     return () => clearInterval(interval);
   }, [fetchLastPull]);
+
+  const fetchExchangeRequests = useCallback(async () => {
+    try {
+      const res = await fetch(`${window.location.origin}/api/integrations/exchange-requests`);
+      if (!res.ok) return;
+      const data = await res.json() as ExchangeRequest[];
+      setExchangeRequests(data);
+    } catch {
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchExchangeRequests();
+    const interval = setInterval(fetchExchangeRequests, 30000);
+    return () => clearInterval(interval);
+  }, [fetchExchangeRequests]);
 
   const addToast = useCallback((type: ToastType, message: string) => {
     const id = ++toastCounter;
@@ -357,9 +414,81 @@ export default function Dashboard() {
     }
   };
 
+  const handleRequest = async (systemName: string, requestType: string, url: string) => {
+    const key = `${systemName}:${requestType}`;
+    if (requestingAction === key) return;
+    setRequestingAction(key);
+    try {
+      const res = await fetch(`${apiBase}/integrations/exchange-requests`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ partnerUrl: url, systemName, requestType }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        addToast("error", data.error ?? "Failed to send request.");
+      } else {
+        addToast("success", `Request sent to partner system — waiting for their approval.`);
+        await fetchExchangeRequests();
+      }
+    } catch {
+      addToast("error", "Network error — could not reach the API.");
+    } finally {
+      setRequestingAction(null);
+    }
+  };
+
+  const handleApprove = async (id: number, requestType: string) => {
+    setApprovingId(id);
+    try {
+      const res = await fetch(`${apiBase}/integrations/exchange-requests/${id}/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        addToast("error", data.error ?? "Failed to approve request.");
+      } else {
+        const label = requestTypeLabel(requestType);
+        addToast("success", `Request approved — ${label} completed.`);
+        await fetchExchangeRequests();
+        await queryClient.invalidateQueries({ queryKey: ["class-schedules"] });
+        await queryClient.invalidateQueries({ queryKey: ["/api/integrations/enrollment-data"] });
+        await queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
+      }
+    } catch {
+      addToast("error", "Network error — could not reach the API.");
+    } finally {
+      setApprovingId(null);
+    }
+  };
+
+  const handleReject = async (id: number) => {
+    setRejectingId(id);
+    try {
+      const res = await fetch(`${apiBase}/integrations/exchange-requests/${id}/reject`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        addToast("error", data.error ?? "Failed to reject request.");
+      } else {
+        addToast("info", "Request rejected.");
+        await fetchExchangeRequests();
+      }
+    } catch {
+      addToast("error", "Network error — could not reach the API.");
+    } finally {
+      setRejectingId(null);
+    }
+  };
+
   const sortedSchedules = schedules ? [...schedules].sort(sortByDay) : [];
   const hasPartnerUrl = Boolean(partnerUrl);
   const hasEnrollmentUrl = Boolean(enrollmentUrl);
+  const pendingIncoming = exchangeRequests.filter((r) => r.direction === "incoming" && r.status === "pending");
 
   return (
     <div className="max-w-5xl mx-auto">
@@ -425,6 +554,109 @@ export default function Dashboard() {
         })}
       </div>
 
+      {/* Data Exchange Requests panel */}
+      <div className="mb-6">
+        <div className="flex items-center gap-2 mb-3">
+          <Bell size={15} className={pendingIncoming.length > 0 ? "text-amber-500" : "text-gray-400"} />
+          <p className="text-sm font-semibold text-gray-800">Data Exchange Requests</p>
+          {pendingIncoming.length > 0 && (
+            <span className="text-[10px] bg-amber-500 text-white px-1.5 py-0.5 rounded-full font-semibold">
+              {pendingIncoming.length} pending
+            </span>
+          )}
+          <button
+            onClick={fetchExchangeRequests}
+            className="ml-auto flex items-center gap-1 text-[10px] text-gray-400 hover:text-gray-600 transition-colors"
+            title="Refresh requests"
+          >
+            <RefreshCw size={10} />
+            Refresh
+          </button>
+        </div>
+
+        <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
+          {exchangeRequests.length === 0 ? (
+            <div className="px-5 py-8 text-center">
+              <Inbox size={28} className="text-gray-200 mx-auto mb-2" />
+              <p className="text-xs text-gray-400">No data exchange requests yet.</p>
+              <p className="text-[11px] text-gray-300 mt-1">Use the "Request to Send →" or "← Request to Pull" buttons below to initiate a request.</p>
+            </div>
+          ) : (
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="bg-gray-50 border-b border-gray-100 text-left">
+                  <th className="px-4 py-2 font-medium text-gray-500">Direction</th>
+                  <th className="px-4 py-2 font-medium text-gray-500">System</th>
+                  <th className="px-4 py-2 font-medium text-gray-500">Request Type</th>
+                  <th className="px-4 py-2 font-medium text-gray-500">When</th>
+                  <th className="px-4 py-2 font-medium text-gray-500">Status</th>
+                  <th className="px-4 py-2 font-medium text-gray-500">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {exchangeRequests.map((r) => (
+                  <tr key={r.id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
+                    <td className="px-4 py-2.5">
+                      {r.direction === "incoming" ? (
+                        <span className="flex items-center gap-1 text-green-600 font-medium">
+                          <ArrowLeft size={11} /> Incoming
+                        </span>
+                      ) : (
+                        <span className="flex items-center gap-1 text-blue-600 font-medium">
+                          <ArrowRight size={11} /> Outgoing
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5 text-gray-700">{systemLabel(r.systemName)}</td>
+                    <td className="px-4 py-2.5 text-gray-700">{requestTypeLabel(r.requestType)}</td>
+                    <td className="px-4 py-2.5 text-gray-400">{formatRelativeTime(new Date(r.requestedAt))}</td>
+                    <td className="px-4 py-2.5">
+                      {r.status === "pending" && (
+                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-amber-50 text-amber-700 border border-amber-200">Pending</span>
+                      )}
+                      {r.status === "approved" && (
+                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-green-50 text-green-700 border border-green-200">Approved</span>
+                      )}
+                      {r.status === "rejected" && (
+                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-red-50 text-red-700 border border-red-200">Rejected</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      {r.direction === "incoming" && r.status === "pending" && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() => handleApprove(r.id, r.requestType)}
+                            disabled={approvingId === r.id || rejectingId === r.id}
+                            className="flex items-center gap-1 px-2 py-1 text-[10px] font-medium bg-green-600 text-white rounded hover:bg-green-700 transition-colors disabled:opacity-50"
+                          >
+                            {approvingId === r.id ? <Loader2 size={9} className="animate-spin" /> : <ThumbsUp size={9} />}
+                            Approve
+                          </button>
+                          <button
+                            onClick={() => handleReject(r.id)}
+                            disabled={approvingId === r.id || rejectingId === r.id}
+                            className="flex items-center gap-1 px-2 py-1 text-[10px] font-medium bg-red-50 text-red-700 border border-red-200 rounded hover:bg-red-100 transition-colors disabled:opacity-50"
+                          >
+                            {rejectingId === r.id ? <Loader2 size={9} className="animate-spin" /> : <ThumbsDown size={9} />}
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                      {r.direction === "outgoing" && r.status === "pending" && (
+                        <span className="text-[10px] text-gray-400 italic">Awaiting partner approval…</span>
+                      )}
+                      {r.status !== "pending" && (
+                        <span className="text-[10px] text-gray-300">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+
       {/* Connected Systems */}
       <div className="mb-6">
         <div className="flex items-center gap-2 mb-3">
@@ -469,38 +701,38 @@ export default function Dashboard() {
             {/* Action buttons */}
             <div className="flex flex-col gap-2 flex-shrink-0">
               <button
-                onClick={handleSend}
-                disabled={!hasPartnerUrl || sending}
-                title={!hasPartnerUrl ? "Configure the partner URL in Settings first" : "Push programs, subjects and curriculum to the Class Schedule System"}
+                onClick={() => handleRequest("class_schedule", "send_curriculum", partnerUrl)}
+                disabled={!hasPartnerUrl || requestingAction === "class_schedule:send_curriculum"}
+                title={!hasPartnerUrl ? "Configure the partner URL in Settings first" : "Request to send curriculum data to the Class Schedule System"}
                 className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                  hasPartnerUrl && !sending
+                  hasPartnerUrl && requestingAction !== "class_schedule:send_curriculum"
                     ? "bg-blue-600 text-white hover:bg-blue-700"
                     : "bg-gray-100 text-gray-400 cursor-not-allowed"
                 }`}
               >
-                {sending ? (
+                {requestingAction === "class_schedule:send_curriculum" ? (
                   <Loader2 size={12} className="animate-spin" />
                 ) : (
                   <Send size={12} />
                 )}
-                {sending ? "Sending…" : "Send Curriculum Data →"}
+                {requestingAction === "class_schedule:send_curriculum" ? "Requesting…" : "Request to Send →"}
               </button>
               <button
-                onClick={handlePull}
-                disabled={!hasPartnerUrl || pulling}
-                title={!hasPartnerUrl ? "Configure the partner URL in Settings first" : "Pull schedule data from the Class Schedule System"}
+                onClick={() => handleRequest("class_schedule", "pull_schedules", partnerUrl)}
+                disabled={!hasPartnerUrl || requestingAction === "class_schedule:pull_schedules"}
+                title={!hasPartnerUrl ? "Configure the partner URL in Settings first" : "Request to pull schedule data from the Class Schedule System"}
                 className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                  hasPartnerUrl && !pulling
+                  hasPartnerUrl && requestingAction !== "class_schedule:pull_schedules"
                     ? "bg-green-600 text-white hover:bg-green-700"
                     : "bg-gray-100 text-gray-400 cursor-not-allowed"
                 }`}
               >
-                {pulling ? (
+                {requestingAction === "class_schedule:pull_schedules" ? (
                   <Loader2 size={12} className="animate-spin" />
                 ) : (
                   <Download size={12} />
                 )}
-                {pulling ? "Pulling…" : "← Pull Schedules"}
+                {requestingAction === "class_schedule:pull_schedules" ? "Requesting…" : "← Request to Pull"}
               </button>
             </div>
           </div>
@@ -648,38 +880,38 @@ export default function Dashboard() {
             </div>
             <div className="flex flex-col gap-2 flex-shrink-0">
               <button
-                onClick={handleEnrollmentSend}
-                disabled={!hasEnrollmentUrl || enrollmentSending}
-                title={!hasEnrollmentUrl ? "Configure the Enrollment System URL in Settings first" : "Push programs, subjects and curriculum to the Enrollment System"}
+                onClick={() => handleRequest("enrollment", "send_enrollment", enrollmentUrl)}
+                disabled={!hasEnrollmentUrl || requestingAction === "enrollment:send_enrollment"}
+                title={!hasEnrollmentUrl ? "Configure the Enrollment System URL in Settings first" : "Request to send curriculum data to the Enrollment System"}
                 className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                  hasEnrollmentUrl && !enrollmentSending
+                  hasEnrollmentUrl && requestingAction !== "enrollment:send_enrollment"
                     ? "bg-blue-600 text-white hover:bg-blue-700"
                     : "bg-gray-100 text-gray-400 cursor-not-allowed"
                 }`}
               >
-                {enrollmentSending ? (
+                {requestingAction === "enrollment:send_enrollment" ? (
                   <Loader2 size={12} className="animate-spin" />
                 ) : (
                   <Send size={12} />
                 )}
-                {enrollmentSending ? "Sending…" : "Send Curriculum Data →"}
+                {requestingAction === "enrollment:send_enrollment" ? "Requesting…" : "Request to Send →"}
               </button>
               <button
-                onClick={handleEnrollmentPull}
-                disabled={!hasEnrollmentUrl || enrollmentPulling}
-                title={!hasEnrollmentUrl ? "Configure the Enrollment System URL in Settings first" : "Pull enrollment data from the Enrollment System"}
+                onClick={() => handleRequest("enrollment", "pull_enrollment", enrollmentUrl)}
+                disabled={!hasEnrollmentUrl || requestingAction === "enrollment:pull_enrollment"}
+                title={!hasEnrollmentUrl ? "Configure the Enrollment System URL in Settings first" : "Request to pull enrollment data from the Enrollment System"}
                 className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                  hasEnrollmentUrl && !enrollmentPulling
+                  hasEnrollmentUrl && requestingAction !== "enrollment:pull_enrollment"
                     ? "bg-green-600 text-white hover:bg-green-700"
                     : "bg-gray-100 text-gray-400 cursor-not-allowed"
                 }`}
               >
-                {enrollmentPulling ? (
+                {requestingAction === "enrollment:pull_enrollment" ? (
                   <Loader2 size={12} className="animate-spin" />
                 ) : (
                   <Download size={12} />
                 )}
-                {enrollmentPulling ? "Pulling…" : "← Pull Enrollments"}
+                {requestingAction === "enrollment:pull_enrollment" ? "Requesting…" : "← Request to Pull"}
               </button>
             </div>
           </div>

@@ -8,6 +8,7 @@ import {
   subjectsTable,
   curriculumEntriesTable,
   integrationRequestsTable,
+  dataExchangeRequestsTable,
 } from "@workspace/db";
 import {
   ListClassSchedulesQueryParams,
@@ -757,6 +758,399 @@ router.post(
       imported: rows.length,
       message: `${rows.length} enrollment record(s) pulled and stored.`,
     });
+  },
+);
+
+/**
+ * POST /api/integrations/exchange-requests
+ *
+ * Create an outgoing data exchange request to a partner system.
+ * Notifies the partner by POSTing to their /api/integrations/incoming-exchange-request.
+ *
+ * Body: { partnerUrl, systemName, requestType }
+ *   systemName: "class_schedule" | "enrollment"
+ *   requestType: "send_curriculum" | "pull_schedules" | "send_enrollment" | "pull_enrollment"
+ */
+router.post(
+  "/integrations/exchange-requests",
+  async (req, res): Promise<void> => {
+    const parsed = validatePartnerUrl(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.reason });
+      return;
+    }
+
+    const { partnerUrl } = parsed;
+    const body = req.body as Record<string, unknown>;
+    const systemName = typeof body.systemName === "string" ? body.systemName : null;
+    const requestType = typeof body.requestType === "string" ? body.requestType : null;
+
+    const validSystemNames = ["class_schedule", "enrollment"];
+    const validRequestTypes = ["send_curriculum", "pull_schedules", "send_enrollment", "pull_enrollment"];
+
+    if (!systemName || !validSystemNames.includes(systemName)) {
+      res.status(400).json({ error: "systemName must be 'class_schedule' or 'enrollment'." });
+      return;
+    }
+    if (!requestType || !validRequestTypes.includes(requestType)) {
+      res.status(400).json({ error: "requestType must be one of: send_curriculum, pull_schedules, send_enrollment, pull_enrollment." });
+      return;
+    }
+
+    const [record] = await db.insert(dataExchangeRequestsTable).values({
+      systemName,
+      direction: "outgoing",
+      requestType,
+      partnerUrl,
+      status: "pending",
+    }).returning();
+
+    const ourOrigin = `${req.protocol}://${req.get("host")}`;
+
+    try {
+      await fetch(`${partnerUrl}/api/integrations/incoming-exchange-request`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          requestId: record.id,
+          requestType,
+          systemName: "curriculum_management",
+          callbackUrl: ourOrigin,
+          requestedAt: record.requestedAt,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+    } catch {
+    }
+
+    res.status(201).json({ id: record.id, status: "pending", message: "Request sent to partner system." });
+  },
+);
+
+/**
+ * POST /api/integrations/incoming-exchange-request
+ *
+ * Receives a data exchange request from a partner system.
+ * Saves it as a pending incoming request for admin review.
+ */
+router.post(
+  "/integrations/incoming-exchange-request",
+  async (req, res): Promise<void> => {
+    const body = req.body as Record<string, unknown>;
+    const requestType = typeof body.requestType === "string" ? body.requestType : null;
+    const systemName = typeof body.systemName === "string" ? body.systemName : "unknown";
+    const callbackUrl = typeof body.callbackUrl === "string" ? body.callbackUrl : null;
+
+    if (!requestType) {
+      res.status(400).json({ error: "requestType is required." });
+      return;
+    }
+
+    if (!callbackUrl) {
+      res.status(400).json({ error: "callbackUrl is required." });
+      return;
+    }
+
+    let parsedCallback: URL;
+    try {
+      parsedCallback = new URL(callbackUrl);
+    } catch {
+      res.status(400).json({ error: "callbackUrl is not a valid URL." });
+      return;
+    }
+
+    if (parsedCallback.protocol !== "https:") {
+      res.status(400).json({ error: "callbackUrl must use https://." });
+      return;
+    }
+
+    const host = parsedCallback.hostname.toLowerCase();
+    if (PRIVATE_HOSTNAME_RE.test(host)) {
+      res.status(400).json({ error: "callbackUrl must not point to a private network." });
+      return;
+    }
+
+    const partnerUrl = callbackUrl.replace(/\/$/, "");
+
+    const [record] = await db.insert(dataExchangeRequestsTable).values({
+      systemName,
+      direction: "incoming",
+      requestType,
+      partnerUrl,
+      status: "pending",
+    }).returning();
+
+    res.status(201).json({ received: true, id: record.id });
+  },
+);
+
+/**
+ * GET /api/integrations/exchange-requests
+ *
+ * List all data exchange requests (incoming + outgoing).
+ * Query params: direction ("incoming" | "outgoing"), status ("pending" | "approved" | "rejected"), systemName
+ */
+router.get(
+  "/integrations/exchange-requests",
+  async (req, res): Promise<void> => {
+    const { direction, status, systemName } = req.query as Record<string, string | undefined>;
+
+    const conditions = [];
+    if (direction) conditions.push(eq(dataExchangeRequestsTable.direction, direction));
+    if (status) conditions.push(eq(dataExchangeRequestsTable.status, status));
+    if (systemName) conditions.push(eq(dataExchangeRequestsTable.systemName, systemName));
+
+    const rows = conditions.length > 0
+      ? await db.select().from(dataExchangeRequestsTable).where(and(...conditions)).orderBy(desc(dataExchangeRequestsTable.requestedAt))
+      : await db.select().from(dataExchangeRequestsTable).orderBy(desc(dataExchangeRequestsTable.requestedAt));
+
+    res.json(rows);
+  },
+);
+
+/**
+ * POST /api/integrations/exchange-requests/:id/approve
+ *
+ * Approve an incoming request and execute the data transfer.
+ */
+router.post(
+  "/integrations/exchange-requests/:id/approve",
+  async (req, res): Promise<void> => {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) {
+      res.status(400).json({ error: "Invalid request ID." });
+      return;
+    }
+
+    const [record] = await db.select().from(dataExchangeRequestsTable).where(eq(dataExchangeRequestsTable.id, id));
+    if (!record) {
+      res.status(404).json({ error: "Exchange request not found." });
+      return;
+    }
+    if (record.direction !== "incoming") {
+      res.status(400).json({ error: "Only incoming requests can be approved here." });
+      return;
+    }
+    if (record.status !== "pending") {
+      res.status(400).json({ error: `Request is already ${record.status}.` });
+      return;
+    }
+
+    await db.update(dataExchangeRequestsTable)
+      .set({ status: "approved", resolvedAt: new Date() })
+      .where(eq(dataExchangeRequestsTable.id, id));
+
+    let transferResult: Record<string, unknown> = {};
+
+    try {
+      if (record.requestType === "send_curriculum") {
+        const payload = await buildCurriculumPayload();
+        const endpointsToTry = [
+          `${record.partnerUrl}/api/integrations/curriculum`,
+          `${record.partnerUrl}/api/curriculum-sync`,
+          `${record.partnerUrl}/api/integrations/curriculum-sync`,
+        ];
+        for (const endpoint of endpointsToTry) {
+          try {
+            const r = await fetch(endpoint, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+              signal: AbortSignal.timeout(15000),
+            });
+            if (r.status !== 404) {
+              transferResult = { sent: { programs: payload.programs.length, subjects: payload.subjects.length, curriculumEntries: payload.curriculumEntries.length } };
+              break;
+            }
+          } catch { }
+        }
+      } else if (record.requestType === "pull_schedules") {
+        const endpointsToTry = [`${record.partnerUrl}/api/schedules`, `${record.partnerUrl}/api/integrations/class-schedule`];
+        for (const endpoint of endpointsToTry) {
+          try {
+            const r = await fetch(endpoint, { signal: AbortSignal.timeout(15000) });
+            if (r.ok) {
+              const body = await r.json() as unknown;
+              const schedules: Array<Record<string, unknown>> = Array.isArray(body) ? body as Array<Record<string, unknown>> :
+                (body && typeof body === "object" && "schedules" in body && Array.isArray((body as Record<string, unknown>).schedules))
+                  ? (body as { schedules: Array<Record<string, unknown>> }).schedules : [];
+              if (schedules.length > 0) {
+                const rows = schedules.map((s) => ({
+                  subjectId: typeof s.subjectId === "number" ? s.subjectId : null,
+                  programId: typeof s.programId === "number" ? s.programId : null,
+                  section: typeof s.section === "string" ? s.section : null,
+                  dayOfWeek: typeof s.dayOfWeek === "string" ? s.dayOfWeek : "Monday",
+                  startTime: typeof s.startTime === "string" ? s.startTime : "00:00",
+                  endTime: typeof s.endTime === "string" ? s.endTime : "00:00",
+                  room: typeof s.room === "string" ? s.room : null,
+                  teacherName: typeof s.teacherName === "string" ? s.teacherName : null,
+                  academicYear: typeof s.academicYear === "string" ? s.academicYear : null,
+                  semester: typeof s.semester === "number" ? s.semester : null,
+                }));
+                await db.insert(classSchedulesTable).values(rows);
+                transferResult = { imported: rows.length };
+              }
+              break;
+            }
+          } catch { }
+        }
+      } else if (record.requestType === "send_enrollment") {
+        const payload = await buildCurriculumPayload();
+        const endpointsToTry = [
+          `${record.partnerUrl}/api/integrations/curriculum`,
+          `${record.partnerUrl}/api/curriculum-sync`,
+          `${record.partnerUrl}/api/integrations/curriculum-sync`,
+        ];
+        for (const endpoint of endpointsToTry) {
+          try {
+            const r = await fetch(endpoint, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+              signal: AbortSignal.timeout(15000),
+            });
+            if (r.status !== 404) {
+              transferResult = { sent: { programs: payload.programs.length, subjects: payload.subjects.length, curriculumEntries: payload.curriculumEntries.length } };
+              break;
+            }
+          } catch { }
+        }
+      } else if (record.requestType === "pull_enrollment") {
+        const endpointsToTry = [`${record.partnerUrl}/api/enrollments`, `${record.partnerUrl}/api/integrations/enrollment-data`];
+        const [existingSubjects, existingPrograms] = await Promise.all([
+          db.select({ id: subjectsTable.id }).from(subjectsTable),
+          db.select({ id: programsTable.id }).from(programsTable),
+        ]);
+        const validSubjectIds = new Set(existingSubjects.map((s) => s.id));
+        const validProgramIds = new Set(existingPrograms.map((p) => p.id));
+        for (const endpoint of endpointsToTry) {
+          try {
+            const r = await fetch(endpoint, { signal: AbortSignal.timeout(15000) });
+            if (r.ok) {
+              const body = await r.json() as unknown;
+              const enrollments: Array<Record<string, unknown>> = Array.isArray(body) ? body as Array<Record<string, unknown>> :
+                (body && typeof body === "object" && "enrollments" in body && Array.isArray((body as Record<string, unknown>).enrollments))
+                  ? (body as { enrollments: Array<Record<string, unknown>> }).enrollments : [];
+              if (enrollments.length > 0) {
+                const rows = enrollments.map((e) => {
+                  const rawSubjectId = typeof e.subjectId === "number" ? e.subjectId : null;
+                  const rawProgramId = typeof e.programId === "number" ? e.programId : null;
+                  return {
+                    subjectId: rawSubjectId != null && validSubjectIds.has(rawSubjectId) ? rawSubjectId : null,
+                    programId: rawProgramId != null && validProgramIds.has(rawProgramId) ? rawProgramId : null,
+                    section: typeof e.section === "string" ? e.section : null,
+                    studentCount: typeof e.studentCount === "number" ? e.studentCount : null,
+                    academicYear: typeof e.academicYear === "string" ? e.academicYear : null,
+                    semester: typeof e.semester === "number" ? e.semester : null,
+                  };
+                });
+                await db.insert(enrollmentDataTable).values(rows);
+                transferResult = { imported: rows.length };
+              }
+              break;
+            }
+          } catch { }
+        }
+      }
+    } catch (err: unknown) {
+      console.warn("[exchange-request] Transfer error after approval:", err instanceof Error ? err.message : String(err));
+    }
+
+    try {
+      await fetch(`${record.partnerUrl}/api/integrations/incoming-exchange-request/${id}/status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "approved" }),
+        signal: AbortSignal.timeout(5000),
+      });
+    } catch { }
+
+    res.json({ approved: true, transferResult });
+  },
+);
+
+/**
+ * POST /api/integrations/exchange-requests/:id/reject
+ *
+ * Reject an incoming exchange request.
+ */
+router.post(
+  "/integrations/exchange-requests/:id/reject",
+  async (req, res): Promise<void> => {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) {
+      res.status(400).json({ error: "Invalid request ID." });
+      return;
+    }
+
+    const [record] = await db.select().from(dataExchangeRequestsTable).where(eq(dataExchangeRequestsTable.id, id));
+    if (!record) {
+      res.status(404).json({ error: "Exchange request not found." });
+      return;
+    }
+    if (record.direction !== "incoming") {
+      res.status(400).json({ error: "Only incoming requests can be rejected here." });
+      return;
+    }
+    if (record.status !== "pending") {
+      res.status(400).json({ error: `Request is already ${record.status}.` });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown>;
+    const message = typeof body.message === "string" ? body.message : null;
+
+    await db.update(dataExchangeRequestsTable)
+      .set({ status: "rejected", resolvedAt: new Date(), message })
+      .where(eq(dataExchangeRequestsTable.id, id));
+
+    try {
+      await fetch(`${record.partnerUrl}/api/integrations/incoming-exchange-request/${id}/status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "rejected", message }),
+        signal: AbortSignal.timeout(5000),
+      });
+    } catch { }
+
+    res.json({ rejected: true });
+  },
+);
+
+/**
+ * POST /api/integrations/incoming-exchange-request/:id/status
+ *
+ * Receive a status update (approved/rejected) from the partner for an outgoing request.
+ */
+router.post(
+  "/integrations/incoming-exchange-request/:id/status",
+  async (req, res): Promise<void> => {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) {
+      res.status(400).json({ error: "Invalid request ID." });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown>;
+    const status = typeof body.status === "string" ? body.status : null;
+    const message = typeof body.message === "string" ? body.message : null;
+
+    if (!status || !["approved", "rejected"].includes(status)) {
+      res.status(400).json({ error: "status must be 'approved' or 'rejected'." });
+      return;
+    }
+
+    const [record] = await db.select().from(dataExchangeRequestsTable).where(eq(dataExchangeRequestsTable.id, id));
+    if (!record) {
+      res.status(404).json({ error: "Exchange request not found." });
+      return;
+    }
+
+    await db.update(dataExchangeRequestsTable)
+      .set({ status, resolvedAt: new Date(), ...(message ? { message } : {}) })
+      .where(eq(dataExchangeRequestsTable.id, id));
+
+    res.json({ updated: true });
   },
 );
 
