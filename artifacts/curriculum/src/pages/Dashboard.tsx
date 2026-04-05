@@ -463,16 +463,21 @@ export default function Dashboard() {
 `Receives curriculum data from this system. Expected JSON body:\n` +
 `{\n` +
 `  "programs": [\n` +
-`    { "id": 1, "code": "BSCS", "name": "BS Computer Science", "years": 4 }\n` +
+`    { "id": 1, "code": "BSCS", "name": "BS Computer Science", "college": "...", "years": 4 }\n` +
 `  ],\n` +
 `  "subjects": [\n` +
-`    { "id": 1, "code": "CS101", "name": "Programming 1", "lectureHours": 3, "labHours": 0 }\n` +
+`    { "id": 1, "code": "CS101", "name": "Programming 1" }\n` +
 `  ],\n` +
 `  "curriculumEntries": [\n` +
 `    { "id": 1, "programId": 1, "subjectId": 1, "yearLevel": 1, "semester": 1 }\n` +
 `  ]\n` +
 `}\n\n` +
-`Return any HTTP 200 or 201 JSON on success, e.g. { "received": true }.`}
+`Return any HTTP 200 or 201 JSON on success, e.g. { "received": true }.\n\n` +
+`TIP: Instead of waiting for a push, the partner can also call:\n` +
+`  GET ${window.location.origin}/api/integrations/curriculum\n` +
+`to pull the latest curriculum data at any time (see Section C below).\n\n` +
+`IMPORTANT: The "id" in each program/subject is what to use as\n` +
+`  programId / subjectId when pushing schedules back to us.`}
                   copied={copiedA}
                   onCopy={() => copyToClipboard(
                     `POST /api/integrations/curriculum\n\nReceives curriculum data from the Curriculum System. Expected JSON body:\n{\n  "programs": [{ "id": 1, "code": "BSCS", "name": "BS Computer Science", "years": 4 }],\n  "subjects": [{ "id": 1, "code": "CS101", "name": "Programming 1", "lectureHours": 3, "labHours": 0 }],\n  "curriculumEntries": [{ "id": 1, "programId": 1, "subjectId": 1, "yearLevel": 1, "semester": 1 }]\n}\nReturn any HTTP 200 or 201 JSON on success, e.g. { "received": true }.`,

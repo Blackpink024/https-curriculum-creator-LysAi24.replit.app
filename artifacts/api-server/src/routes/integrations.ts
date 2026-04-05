@@ -59,36 +59,41 @@ function validatePartnerUrl(body: unknown): { ok: true; partnerUrl: string } | {
 /**
  * Helper: Build a clean curriculum payload without internal timestamps.
  * Used by both GET /api/integrations/curriculum and POST /api/integrations/push-curriculum.
+ *
+ * External payload shape:
+ *   programs: [{ id, code, name, college, years }]
+ *   subjects: [{ id, code, name }]
+ *   curriculumEntries: [{ id, programId, subjectId, yearLevel, semester }]
+ *
+ * Note: The DB column is `year`; it is exposed as `yearLevel` in the external API.
  */
 async function buildCurriculumPayload() {
-  const [programs, subjects, curriculumEntries] = await Promise.all([
+  const [programRows, subjectRows, entryRows] = await Promise.all([
     db.select({
       id: programsTable.id,
       code: programsTable.code,
       name: programsTable.name,
       college: programsTable.college,
       years: programsTable.years,
-      active: programsTable.active,
     }).from(programsTable),
     db.select({
       id: subjectsTable.id,
       code: subjectsTable.code,
       name: subjectsTable.name,
-      units: subjectsTable.units,
-      type: subjectsTable.type,
-      lectureHours: subjectsTable.lectureHours,
-      labHours: subjectsTable.labHours,
     }).from(subjectsTable),
     db.select({
       id: curriculumEntriesTable.id,
       programId: curriculumEntriesTable.programId,
       subjectId: curriculumEntriesTable.subjectId,
-      year: curriculumEntriesTable.year,
+      yearLevel: curriculumEntriesTable.year,
       semester: curriculumEntriesTable.semester,
-      prerequisiteSubjectId: curriculumEntriesTable.prerequisiteSubjectId,
     }).from(curriculumEntriesTable),
   ]);
-  return { programs, subjects, curriculumEntries };
+  return {
+    programs: programRows,
+    subjects: subjectRows,
+    curriculumEntries: entryRows,
+  };
 }
 
 /**
@@ -120,7 +125,9 @@ router.get(
     await db.insert(integrationRequestsTable).values({
       endpoint: "GET /api/integrations/curriculum",
       callerIp,
-    }).catch(() => {});
+    }).catch((err: unknown) => {
+      console.warn("[integrations] Failed to log pull request:", err instanceof Error ? err.message : String(err));
+    });
 
     res.json(payload);
   },
