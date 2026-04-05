@@ -837,6 +837,38 @@ export default function Dashboard() {
                     setCopiedB,
                   )}
                 />
+                {/* Section D — Handshake */}
+                <SetupGuideSection
+                  label={'D. Request/Approval Handshake \u2014 implement these two endpoints to support the \u201cRequest to Send / Pull\u201d workflow'}
+                  code={`=== ENDPOINT 1: Receive an incoming data exchange request ===\n\n` +
+`POST /api/integrations/incoming-exchange-request\n\n` +
+`We call this when an admin here clicks "Request to Send" or "Request to Pull".\n\n` +
+`Expected body:\n` +
+`{\n` +
+`  "originRequestId": 42,             <- our local request ID (store this!)\n` +
+`  "requestType":     "send_curriculum" | "pull_schedules",\n` +
+`  "systemName":      "curriculum_management",\n` +
+`  "callbackUrl":     "${window.location.origin}",\n` +
+`  "requestedAt":     "2026-04-05T10:00:00.000Z"\n` +
+`}\n\n` +
+`Return 201 { "received": true, "id": <your_local_id> }.\n` +
+`Then show this to your admin to review and approve/reject.\n\n` +
+`=== ENDPOINT 2: Receive an approval/rejection status update ===\n\n` +
+`POST /api/integrations/incoming-exchange-request/:originRequestId/status\n\n` +
+`We will POST here using the originRequestId we originally sent.\n` +
+`Your system should look up the request by originRequestId and update its status.\n\n` +
+`Expected body:\n` +
+`{\n` +
+`  "status":  "approved" | "rejected",\n` +
+`  "message": "Optional reason"        <- may be null\n` +
+`}\n\n` +
+`Return 200 { "updated": true } on success.`}
+                  copied={false}
+                  onCopy={() => copyToClipboard(
+                    `=== ENDPOINT 1 ===\nPOST /api/integrations/incoming-exchange-request\nBody: { "originRequestId": 42, "requestType": "send_curriculum" | "pull_schedules", "systemName": "curriculum_management", "callbackUrl": "${window.location.origin}", "requestedAt": "..." }\nReturn 201 { "received": true, "id": <your_local_id> }.\n\n=== ENDPOINT 2 ===\nPOST /api/integrations/incoming-exchange-request/:originRequestId/status\nBody: { "status": "approved" | "rejected", "message": null }\nReturn 200 { "updated": true }.`,
+                    () => {},
+                  )}
+                />
               </div>
             )}
           </div>
@@ -1007,6 +1039,39 @@ export default function Dashboard() {
                   onCopy={() => copyToClipboard(
                     `POST ${window.location.origin}/api/integrations/enrollment-data\n\nRequired body:\n{\n  "enrollments": [\n    {\n      "section":      "BSCS-1A",\n      "studentCount": 35,\n      "academicYear": "2025-2026",\n      "semester":     1,\n      "subjectId":    null,\n      "programId":    null\n    }\n  ]\n}\nReturns 201 { "received": N, "message": "..." } on success.`,
                     setCopiedEnrB,
+                  )}
+                />
+                <SetupGuideSection
+                  label={'D. Request/Approval Handshake \u2014 implement these two endpoints to support the \u201cRequest to Send / Pull\u201d workflow'}
+                  code={`=== ENDPOINT 1: Receive an incoming data exchange request ===\n\n` +
+`POST /api/integrations/incoming-exchange-request\n\n` +
+`We call this when an admin here clicks "Request to Send" or "Request to Pull".\n\n` +
+`Expected body:\n` +
+`{\n` +
+`  "originRequestId": 42,             <- our local request ID (store this!)\n` +
+`  "requestType":     "send_enrollment" | "pull_enrollment",\n` +
+`  "systemName":      "curriculum_management",\n` +
+`  "callbackUrl":     "${window.location.origin}",\n` +
+`  "requestedAt":     "2026-04-05T10:00:00.000Z"\n` +
+`}\n\n` +
+`Return 201 { "received": true, "id": <your_local_id> }.\n` +
+`Then show this to your admin to review and approve/reject.\n\n` +
+`=== ENDPOINT 2: Receive an approval/rejection status update ===\n\n` +
+`POST /api/integrations/incoming-exchange-request/:originRequestId/status\n\n` +
+`We POST here using the originRequestId we originally sent.\n` +
+`Look up the request by originRequestId and update its status.\n\n` +
+`Expected body:\n` +
+`{\n` +
+`  "status":  "approved" | "rejected",\n` +
+`  "message": "Optional reason"        <- may be null\n` +
+`}\n\n` +
+`Return 200 { "updated": true } on success.\n\n` +
+`IMPORTANT: Use originRequestId (not your own local ID) as the URL path param\n` +
+`so we can correlate requests correctly across systems.`}
+                  copied={false}
+                  onCopy={() => copyToClipboard(
+                    `=== ENDPOINT 1 ===\nPOST /api/integrations/incoming-exchange-request\nBody: { "originRequestId": 42, "requestType": "send_enrollment" | "pull_enrollment", "systemName": "curriculum_management", "callbackUrl": "${window.location.origin}", "requestedAt": "..." }\nReturn 201 { "received": true, "id": <your_local_id> }.\n\n=== ENDPOINT 2 ===\nPOST /api/integrations/incoming-exchange-request/:originRequestId/status\nBody: { "status": "approved" | "rejected", "message": null }\nReturn 200 { "updated": true }.`,
+                    () => {},
                   )}
                 />
               </div>

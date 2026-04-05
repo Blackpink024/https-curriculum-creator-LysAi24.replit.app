@@ -1,6 +1,7 @@
 import {
   pgTable,
   serial,
+  integer,
   varchar,
   timestamp,
   text,
@@ -16,6 +17,7 @@ export const dataExchangeRequestsTable = pgTable("data_exchange_requests", {
   requestedAt: timestamp("requested_at").notNull().defaultNow(),
   resolvedAt: timestamp("resolved_at"),
   message: text("message"),
+  originRequestId: integer("origin_request_id"),
 });
 
 export type DataExchangeRequest = typeof dataExchangeRequestsTable.$inferSelect;

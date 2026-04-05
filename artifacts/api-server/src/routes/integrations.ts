@@ -807,12 +807,14 @@ router.post(
 
     const ourOrigin = `${req.protocol}://${req.get("host")}`;
 
+    let partnerNotified = false;
+    let partnerError: string | null = null;
     try {
-      await fetch(`${partnerUrl}/api/integrations/incoming-exchange-request`, {
+      const notifyRes = await fetch(`${partnerUrl}/api/integrations/incoming-exchange-request`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          requestId: record.id,
+          originRequestId: record.id,
           requestType,
           systemName: "curriculum_management",
           callbackUrl: ourOrigin,
@@ -820,7 +822,21 @@ router.post(
         }),
         signal: AbortSignal.timeout(10000),
       });
-    } catch {
+      if (notifyRes.ok || notifyRes.status === 201) {
+        partnerNotified = true;
+      } else {
+        partnerError = `Partner responded with status ${notifyRes.status}.`;
+      }
+    } catch (err: unknown) {
+      partnerError = err instanceof Error ? err.message : String(err);
+    }
+
+    if (!partnerNotified) {
+      await db.update(dataExchangeRequestsTable)
+        .set({ status: "rejected", resolvedAt: new Date(), message: `Could not reach partner: ${partnerError ?? "unknown error"}` })
+        .where(eq(dataExchangeRequestsTable.id, record.id));
+      res.status(502).json({ error: `Could not notify partner system. ${partnerError ?? "Network error."}` });
+      return;
     }
 
     res.status(201).json({ id: record.id, status: "pending", message: "Request sent to partner system." });
@@ -840,6 +856,7 @@ router.post(
     const requestType = typeof body.requestType === "string" ? body.requestType : null;
     const systemName = typeof body.systemName === "string" ? body.systemName : "unknown";
     const callbackUrl = typeof body.callbackUrl === "string" ? body.callbackUrl : null;
+    const originRequestId = typeof body.originRequestId === "number" ? body.originRequestId : null;
 
     if (!requestType) {
       res.status(400).json({ error: "requestType is required." });
@@ -878,6 +895,7 @@ router.post(
       requestType,
       partnerUrl,
       status: "pending",
+      originRequestId,
     }).returning();
 
     res.status(201).json({ received: true, id: record.id });
@@ -1056,14 +1074,16 @@ router.post(
       console.warn("[exchange-request] Transfer error after approval:", err instanceof Error ? err.message : String(err));
     }
 
-    try {
-      await fetch(`${record.partnerUrl}/api/integrations/incoming-exchange-request/${id}/status`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "approved" }),
-        signal: AbortSignal.timeout(5000),
-      });
-    } catch { }
+    if (record.originRequestId != null) {
+      try {
+        await fetch(`${record.partnerUrl}/api/integrations/incoming-exchange-request/${record.originRequestId}/status`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "approved" }),
+          signal: AbortSignal.timeout(5000),
+        });
+      } catch { }
+    }
 
     res.json({ approved: true, transferResult });
   },
@@ -1104,14 +1124,16 @@ router.post(
       .set({ status: "rejected", resolvedAt: new Date(), message })
       .where(eq(dataExchangeRequestsTable.id, id));
 
-    try {
-      await fetch(`${record.partnerUrl}/api/integrations/incoming-exchange-request/${id}/status`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "rejected", message }),
-        signal: AbortSignal.timeout(5000),
-      });
-    } catch { }
+    if (record.originRequestId != null) {
+      try {
+        await fetch(`${record.partnerUrl}/api/integrations/incoming-exchange-request/${record.originRequestId}/status`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "rejected", message }),
+          signal: AbortSignal.timeout(5000),
+        });
+      } catch { }
+    }
 
     res.json({ rejected: true });
   },
