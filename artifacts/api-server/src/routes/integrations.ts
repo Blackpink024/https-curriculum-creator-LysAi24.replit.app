@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq, and, desc, isNull, or } from "drizzle-orm";
+import { eq, and, desc } from "drizzle-orm";
 import {
   db,
   classSchedulesTable,

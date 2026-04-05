@@ -59,7 +59,7 @@ export default function Schedules() {
     setDeletingId(id);
     setConfirmId(null);
     try {
-      await deleteSchedule(id);
+      await deleteSchedule({ id });
       await queryClient.invalidateQueries({ queryKey: ["/api/integrations/class-schedule"] });
     } finally {
       setDeletingId(null);
