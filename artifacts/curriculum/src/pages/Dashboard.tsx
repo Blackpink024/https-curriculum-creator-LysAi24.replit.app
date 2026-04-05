@@ -451,9 +451,7 @@ export default function Dashboard() {
               <p className="text-xs text-gray-500 mb-2">
                 Manages class timetables, room assignments, and schedule conflicts across programs.
               </p>
-              {hasPartnerUrl ? (
-                <p className="text-[11px] text-gray-400 font-mono truncate">{partnerUrl}</p>
-              ) : (
+              {!hasPartnerUrl && (
                 <p className="text-[11px] text-amber-600 italic">
                   Go to Settings → Connected Systems to configure the partner URL.
                 </p>
@@ -634,9 +632,7 @@ export default function Dashboard() {
               <p className="text-xs text-gray-500 mb-2">
                 Manages student enrollment counts and section assignments across programs.
               </p>
-              {hasEnrollmentUrl ? (
-                <p className="text-[11px] text-gray-400 font-mono truncate">{enrollmentUrl}</p>
-              ) : (
+              {!hasEnrollmentUrl && (
                 <p className="text-[11px] text-amber-600 italic">
                   Go to Settings → Connected Systems to configure the Enrollment System URL.
                 </p>
