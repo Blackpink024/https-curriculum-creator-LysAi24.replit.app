@@ -157,10 +157,15 @@ export default function Dashboard() {
   const [enrollmentPulling, setEnrollmentPulling] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [showSetupGuide, setShowSetupGuide] = useState(false);
+  const [showEnrollmentSetupGuide, setShowEnrollmentSetupGuide] = useState(false);
   const [copiedA, setCopiedA] = useState(false);
   const [copiedB, setCopiedB] = useState(false);
   const [copiedC, setCopiedC] = useState(false);
+  const [copiedEnrA, setCopiedEnrA] = useState(false);
+  const [copiedEnrB, setCopiedEnrB] = useState(false);
+  const [copiedEnrC, setCopiedEnrC] = useState(false);
   const [lastPartnerPull, setLastPartnerPull] = useState<Date | null>(null);
+  const [lastEnrollmentPull, setLastEnrollmentPull] = useState<Date | null>(null);
 
   useEffect(() => {
     let saved = localStorage.getItem(PARTNER_URL_KEY) ?? "";
@@ -189,6 +194,22 @@ export default function Dashboard() {
     } catch {
     }
   }, []);
+
+  const fetchLastEnrollmentPull = useCallback(async () => {
+    try {
+      if (enrollments.length > 0) {
+        const latest = enrollments[enrollments.length - 1];
+        if (latest?.receivedAt) {
+          setLastEnrollmentPull(new Date(latest.receivedAt));
+        }
+      }
+    } catch {
+    }
+  }, [enrollments]);
+
+  useEffect(() => {
+    fetchLastEnrollmentPull();
+  }, [fetchLastEnrollmentPull]);
 
   useEffect(() => {
     fetchLastPull();
@@ -327,6 +348,7 @@ export default function Dashboard() {
         const { imported } = data as { imported: number };
         addToast("success", `Pulled ${imported} enrollment record(s) from Enrollment System.`);
         await queryClient.invalidateQueries({ queryKey: ["/api/integrations/enrollment-data"] });
+        setLastEnrollmentPull(new Date());
       }
     } catch {
       addToast("error", "Network error — could not reach the API.");
@@ -629,11 +651,14 @@ export default function Dashboard() {
                   Go to Settings → Connected Systems to configure the Enrollment System URL.
                 </p>
               )}
-              {enrollments.length > 0 && (
-                <p className="text-[11px] text-blue-500 mt-1">
-                  {enrollments.length} enrollment record{enrollments.length === 1 ? "" : "s"} stored
-                </p>
-              )}
+              <div className="flex items-center gap-1 mt-1">
+                <Clock size={10} className={lastEnrollmentPull ? "text-blue-400" : "text-gray-300"} />
+                <span className={`text-[10px] ${lastEnrollmentPull ? "text-blue-500" : "text-gray-400 italic"}`}>
+                  {lastEnrollmentPull
+                    ? `Last enrollment data received: ${formatRelativeTime(lastEnrollmentPull)}`
+                    : "No enrollment data received yet"}
+                </span>
+              </div>
             </div>
             <div className="flex flex-col gap-2 flex-shrink-0">
               {hasEnrollmentUrl && (
@@ -681,6 +706,103 @@ export default function Dashboard() {
                 {enrollmentPulling ? "Pulling…" : "← Pull Enrollment Data"}
               </button>
             </div>
+          </div>
+
+          {/* Enrollment Setup Guide — collapsible */}
+          <div className="mt-4 border-t border-gray-100 pt-4">
+            <div className="flex items-center justify-between">
+              <button
+                onClick={() => setShowEnrollmentSetupGuide((v) => !v)}
+                className="flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-gray-900 transition-colors text-left"
+              >
+                {showEnrollmentSetupGuide ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                Setup Guide — what the Enrollment System team needs to implement
+              </button>
+              {showEnrollmentSetupGuide && (
+                <button
+                  onClick={() => copyToClipboard(
+                    `=== SECTION A: Add this endpoint to the Enrollment System ===\n\nPOST /api/integrations/curriculum\n\nReceives curriculum data. Expected JSON body:\n{\n  "programs": [{ "id": 1, "code": "BSCS", "name": "BS Computer Science", "years": 4 }],\n  "subjects": [{ "id": 1, "code": "CS101", "name": "Programming 1" }],\n  "curriculumEntries": [{ "id": 1, "programId": 1, "subjectId": 1, "yearLevel": 1, "semester": 1 }]\n}\nReturn any HTTP 200 or 201 JSON on success, e.g. { "received": true }.\n\n=== SECTION B: Push enrollment data TO the Curriculum System ===\n\nPOST ${window.location.origin}/api/integrations/enrollment-data\n\nRequired body:\n{\n  "enrollments": [\n    {\n      "section":      "BSCS-1A",\n      "studentCount": 35,\n      "academicYear": "2025-2026",\n      "semester":     1,\n      "subjectId":    1,\n      "programId":    1\n    }\n  ]\n}\nReturns 201 { "received": N, "message": "..." } on success.\n\n=== SECTION C: Pull curriculum data (no push needed) ===\n\nGET ${window.location.origin}/api/integrations/curriculum\n\nReturns current programs, subjects, and curriculum entries.\nUse the "id" from programs as programId and "id" from subjects as subjectId when pushing enrollment data.`,
+                    setCopiedEnrA,
+                  )}
+                  className="flex items-center gap-1 text-[10px] font-medium text-blue-600 hover:text-blue-800 transition-colors"
+                >
+                  {copiedEnrA ? <Check size={10} className="text-green-500" /> : <Copy size={10} />}
+                  {copiedEnrA ? "Copied!" : "Copy all instructions"}
+                </button>
+              )}
+            </div>
+            {showEnrollmentSetupGuide && (
+              <div className="mt-3 space-y-4">
+                <SetupGuideSection
+                  label="A. Add this endpoint to the Enrollment System (so we can push curriculum TO them)"
+                  code={`POST /api/integrations/curriculum\n\n` +
+`Receives curriculum data from this system. Expected JSON body:\n` +
+`{\n` +
+`  "programs": [\n` +
+`    { "id": 1, "code": "BSCS", "name": "BS Computer Science", "college": "...", "years": 4 }\n` +
+`  ],\n` +
+`  "subjects": [\n` +
+`    { "id": 1, "code": "CS101", "name": "Programming 1" }\n` +
+`  ],\n` +
+`  "curriculumEntries": [\n` +
+`    { "id": 1, "programId": 1, "subjectId": 1, "yearLevel": 1, "semester": 1 }\n` +
+`  ]\n` +
+`}\n\n` +
+`Return any HTTP 200 or 201 JSON on success, e.g. { "received": true }.\n\n` +
+`TIP: Instead of waiting for a push, you can also call:\n` +
+`  GET ${window.location.origin}/api/integrations/curriculum\n` +
+`to pull the latest curriculum data at any time (see Section C below).\n\n` +
+`IMPORTANT: The "id" in each program/subject is what to use as\n` +
+`  programId / subjectId when pushing enrollment data back to us.`}
+                  copied={copiedEnrA}
+                  onCopy={() => copyToClipboard(
+                    `POST /api/integrations/curriculum\n\nReceives curriculum data from the Curriculum System. Expected JSON body:\n{\n  "programs": [{ "id": 1, "code": "BSCS", "name": "BS Computer Science", "college": "...", "years": 4 }],\n  "subjects": [{ "id": 1, "code": "CS101", "name": "Programming 1" }],\n  "curriculumEntries": [{ "id": 1, "programId": 1, "subjectId": 1, "yearLevel": 1, "semester": 1 }]\n}\nReturn any HTTP 200 or 201 JSON on success, e.g. { "received": true }.\n\nTIP: Alternatively, call GET /api/integrations/curriculum to pull data instead of waiting for a push.\nIMPORTANT: Use the "id" from programs as programId, and "id" from subjects as subjectId when pushing enrollment data.`,
+                    setCopiedEnrA,
+                  )}
+                />
+                <SetupGuideSection
+                  label="C. Alternative — pull curriculum data (no push needed)"
+                  code={`GET ${window.location.origin}/api/integrations/curriculum\n\n` +
+`No body required. Returns a clean curriculum snapshot:\n` +
+`{\n` +
+`  "programs": [{ "id": 1, "code": "BSCS", "name": "BS Computer Science", "college": "...", "years": 4 }],\n` +
+`  "subjects": [{ "id": 1, "code": "CS101", "name": "Programming 1" }],\n` +
+`  "curriculumEntries": [{ "id": 1, "programId": 1, "subjectId": 1, "yearLevel": 1, "semester": 1 }]\n` +
+`}\n\n` +
+`IMPORTANT: When pushing enrollment data back, use the "id" values above as:\n` +
+`  - programId  ← the "id" from the programs list\n` +
+`  - subjectId  ← the "id" from the subjects list`}
+                  copied={copiedEnrC}
+                  onCopy={() => copyToClipboard(
+                    `GET ${window.location.origin}/api/integrations/curriculum\n\nNo body required. Returns:\n{\n  "programs": [{ "id": 1, "code": "BSCS", "name": "BS Computer Science", "college": "...", "years": 4 }],\n  "subjects": [{ "id": 1, "code": "CS101", "name": "Programming 1" }],\n  "curriculumEntries": [{ "id": 1, "programId": 1, "subjectId": 1, "yearLevel": 1, "semester": 1 }]\n}\nIMPORTANT: Use the "id" from programs as programId, and "id" from subjects as subjectId when pushing enrollment data.`,
+                    setCopiedEnrC,
+                  )}
+                />
+                <SetupGuideSection
+                  label="B. Push enrollment data TO the Curriculum System"
+                  code={`POST ${window.location.origin}/api/integrations/enrollment-data\n\n` +
+`Required body:\n` +
+`{\n` +
+`  "enrollments": [\n` +
+`    {\n` +
+`      "section":      "BSCS-1A",      ← optional\n` +
+`      "studentCount": 35,             ← optional (integer)\n` +
+`      "academicYear": "2025-2026",    ← optional\n` +
+`      "semester":     1,              ← optional (integer)\n` +
+`      "subjectId":    null,           ← optional (null if unknown)\n` +
+`      "programId":    null            ← optional (null if unknown)\n` +
+`    }\n` +
+`  ]\n` +
+`}\n\n` +
+`Returns 201 { "received": N, "message": "..." } on success.`}
+                  copied={copiedEnrB}
+                  onCopy={() => copyToClipboard(
+                    `POST ${window.location.origin}/api/integrations/enrollment-data\n\nRequired body:\n{\n  "enrollments": [\n    {\n      "section":      "BSCS-1A",\n      "studentCount": 35,\n      "academicYear": "2025-2026",\n      "semester":     1,\n      "subjectId":    null,\n      "programId":    null\n    }\n  ]\n}\nReturns 201 { "received": N, "message": "..." } on success.`,
+                    setCopiedEnrB,
+                  )}
+                />
+              </div>
+            )}
           </div>
         </div>
       </div>
