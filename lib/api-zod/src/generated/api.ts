@@ -431,6 +431,8 @@ export const ListClassSchedulesResponseItem = zod.object({
   academicYear: zod.string().nullable(),
   semester: zod.number().nullable(),
   receivedAt: zod.coerce.date(),
+  subjectName: zod.string().nullable().optional(),
+  programName: zod.string().nullable().optional(),
 });
 export const ListClassSchedulesResponse = zod.array(
   ListClassSchedulesResponseItem,

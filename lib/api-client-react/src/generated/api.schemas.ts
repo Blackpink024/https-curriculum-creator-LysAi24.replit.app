@@ -170,6 +170,10 @@ export interface ClassScheduleEntry {
   /** @nullable */
   semester: number | null;
   receivedAt: string;
+  /** @nullable */
+  subjectName?: string | null;
+  /** @nullable */
+  programName?: string | null;
 }
 
 export interface ClassScheduleInput {

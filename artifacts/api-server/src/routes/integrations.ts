@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, isNull, or } from "drizzle-orm";
 import {
   db,
   classSchedulesTable,
@@ -176,16 +176,33 @@ router.get(
       );
     }
 
+    const baseQuery = db
+      .select({
+        id: classSchedulesTable.id,
+        subjectId: classSchedulesTable.subjectId,
+        programId: classSchedulesTable.programId,
+        section: classSchedulesTable.section,
+        dayOfWeek: classSchedulesTable.dayOfWeek,
+        startTime: classSchedulesTable.startTime,
+        endTime: classSchedulesTable.endTime,
+        room: classSchedulesTable.room,
+        teacherName: classSchedulesTable.teacherName,
+        academicYear: classSchedulesTable.academicYear,
+        semester: classSchedulesTable.semester,
+        receivedAt: classSchedulesTable.receivedAt,
+        subjectName: subjectsTable.name,
+        programName: programsTable.name,
+      })
+      .from(classSchedulesTable)
+      .leftJoin(subjectsTable, eq(classSchedulesTable.subjectId, subjectsTable.id))
+      .leftJoin(programsTable, eq(classSchedulesTable.programId, programsTable.id));
+
     const entries =
       conditions.length > 0
-        ? await db
-            .select()
-            .from(classSchedulesTable)
+        ? await baseQuery
             .where(and(...conditions))
             .orderBy(classSchedulesTable.receivedAt)
-        : await db
-            .select()
-            .from(classSchedulesTable)
+        : await baseQuery
             .orderBy(classSchedulesTable.receivedAt);
 
     res.json(ListClassSchedulesResponse.parse(entries));

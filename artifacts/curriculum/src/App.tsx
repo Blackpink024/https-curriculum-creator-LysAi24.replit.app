@@ -2,6 +2,7 @@ import { Switch, Route, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Layout from "@/components/Layout";
 import Dashboard from "@/pages/Dashboard";
+import Schedules from "@/pages/Schedules";
 import CurriculumManager from "@/pages/CurriculumManager";
 import Subjects from "@/pages/Subjects";
 import Programs from "@/pages/Programs";
@@ -24,6 +25,7 @@ function Router() {
     <Layout>
       <Switch>
         <Route path="/" component={Dashboard} />
+        <Route path="/schedules" component={Schedules} />
         <Route path="/curriculum" component={CurriculumManager} />
         <Route path="/subjects" component={Subjects} />
         <Route path="/programs" component={Programs} />

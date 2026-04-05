@@ -8,11 +8,13 @@ import {
   Users,
   BarChart3,
   Settings,
+  CalendarDays,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const navItems = [
   { label: "Dashboard", icon: LayoutDashboard, href: "/" },
+  { label: "Schedules", icon: CalendarDays, href: "/schedules" },
   { label: "Curriculum", icon: BookOpen, href: "/curriculum" },
   { label: "Subjects", icon: BookCopy, href: "/subjects" },
   { label: "Programs", icon: GraduationCap, href: "/programs" },

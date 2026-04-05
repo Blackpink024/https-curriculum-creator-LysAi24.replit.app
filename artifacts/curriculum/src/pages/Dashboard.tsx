@@ -581,6 +581,8 @@ export default function Dashboard() {
                 <tr className="bg-gray-50 border-b border-gray-100 text-left">
                   <th className="px-4 py-2.5 font-medium text-gray-500">Day</th>
                   <th className="px-4 py-2.5 font-medium text-gray-500">Time</th>
+                  <th className="px-4 py-2.5 font-medium text-gray-500">Subject</th>
+                  <th className="px-4 py-2.5 font-medium text-gray-500">Program</th>
                   <th className="px-4 py-2.5 font-medium text-gray-500">Section</th>
                   <th className="px-4 py-2.5 font-medium text-gray-500">Room</th>
                   <th className="px-4 py-2.5 font-medium text-gray-500">Teacher</th>
@@ -598,6 +600,12 @@ export default function Dashboard() {
                     </td>
                     <td className="px-4 py-2.5 text-gray-600 font-mono">
                       {s.startTime} – {s.endTime}
+                    </td>
+                    <td className="px-4 py-2.5 text-gray-700">
+                      {s.subjectName ?? <span className="text-gray-300">—</span>}
+                    </td>
+                    <td className="px-4 py-2.5 text-gray-700">
+                      {s.programName ?? <span className="text-gray-300">—</span>}
                     </td>
                     <td className="px-4 py-2.5 text-gray-700">
                       {s.section ?? <span className="text-gray-300">—</span>}
