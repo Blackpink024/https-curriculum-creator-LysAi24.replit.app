@@ -4,6 +4,7 @@ import Layout from "@/components/Layout";
 import Dashboard from "@/pages/Dashboard";
 import Schedules from "@/pages/Schedules";
 import Enrollments from "@/pages/Enrollments";
+import Integrations from "@/pages/Integrations";
 import CurriculumManager from "@/pages/CurriculumManager";
 import Subjects from "@/pages/Subjects";
 import Programs from "@/pages/Programs";
@@ -28,6 +29,7 @@ function Router() {
         <Route path="/" component={Dashboard} />
         <Route path="/schedules" component={Schedules} />
         <Route path="/enrollments" component={Enrollments} />
+        <Route path="/integrations" component={Integrations} />
         <Route path="/curriculum" component={CurriculumManager} />
         <Route path="/subjects" component={Subjects} />
         <Route path="/programs" component={Programs} />

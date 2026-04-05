@@ -10,6 +10,7 @@ import {
   Settings,
   CalendarDays,
   ClipboardList,
+  ArrowLeftRight,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -17,6 +18,7 @@ const navItems = [
   { label: "Dashboard", icon: LayoutDashboard, href: "/" },
   { label: "Schedules", icon: CalendarDays, href: "/schedules" },
   { label: "Enrollments", icon: ClipboardList, href: "/enrollments" },
+  { label: "Integrations", icon: ArrowLeftRight, href: "/integrations" },
   { label: "Curriculum", icon: BookOpen, href: "/curriculum" },
   { label: "Subjects", icon: BookCopy, href: "/subjects" },
   { label: "Programs", icon: GraduationCap, href: "/programs" },
