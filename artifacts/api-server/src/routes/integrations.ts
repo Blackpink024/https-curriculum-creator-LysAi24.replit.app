@@ -885,14 +885,14 @@ router.post(
       return;
     }
 
-    if (parsedCallback.protocol !== "https:") {
-      res.status(400).json({ error: "callbackUrl must use https://." });
+    if (parsedCallback.protocol !== "https:" && parsedCallback.protocol !== "http:") {
+      res.status(400).json({ error: "callbackUrl must use http:// or https://." });
       return;
     }
 
     const host = parsedCallback.hostname.toLowerCase();
-    if (PRIVATE_HOSTNAME_RE.test(host)) {
-      res.status(400).json({ error: "callbackUrl must not point to a private network." });
+    if (parsedCallback.protocol === "http:" && PRIVATE_HOSTNAME_RE.test(host)) {
+      res.status(400).json({ error: "callbackUrl with http:// must not point to a private network." });
       return;
     }
 
