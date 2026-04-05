@@ -1057,8 +1057,8 @@ router.post(
     }
 
     const host = parsedCallback.hostname.toLowerCase();
-    if (parsedCallback.protocol === "http:" && PRIVATE_HOSTNAME_RE.test(host)) {
-      res.status(400).json({ error: "callbackUrl with http:// must not point to a private network." });
+    if (PRIVATE_HOSTNAME_RE.test(host)) {
+      res.status(400).json({ error: "callbackUrl must not point to a private network." });
       return;
     }
 
@@ -1235,6 +1235,14 @@ router.post(
     const [record] = await db.select().from(dataExchangeRequestsTable).where(eq(dataExchangeRequestsTable.id, id));
     if (!record) {
       res.status(404).json({ error: "Exchange request not found." });
+      return;
+    }
+    if (record.direction !== "outgoing") {
+      res.status(400).json({ error: "Only outgoing requests can be updated via the status callback." });
+      return;
+    }
+    if (record.status !== "pending") {
+      res.status(409).json({ error: `Request is already ${record.status}. Cannot update again.` });
       return;
     }
 
